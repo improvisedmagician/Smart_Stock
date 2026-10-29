@@ -1,8 +1,9 @@
-﻿import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import { LoginUseCase } from '../../application/usecases/LoginUseCase';
 import { RegisterUseCase } from '../../application/usecases/RegisterUseCase';
 import { GetProfileUseCase } from '../../application/usecases/GetProfileUseCase';
 import { ListUsersUseCase } from '../../application/usecases/ListUsersUseCase';
+import { OAuthLoginUseCase } from '../../application/usecases/OAuthLoginUseCase';
 import { AuthRequest } from '../../../../shared/middleware/auth.middleware';
 
 export class AuthController {
@@ -10,7 +11,8 @@ export class AuthController {
     private loginUseCase: LoginUseCase,
     private registerUseCase: RegisterUseCase,
     private getProfileUseCase: GetProfileUseCase,
-    private listUsersUseCase: ListUsersUseCase
+    private listUsersUseCase: ListUsersUseCase,
+    private oauthLoginUseCase?: OAuthLoginUseCase
   ) {}
 
   async login(req: Request, res: Response, next: NextFunction) {
@@ -49,5 +51,27 @@ export class AuthController {
     } catch (error) {
       next(error);
     }
+  }
+
+  async oauthLogin(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!this.oauthLoginUseCase) {
+        return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
+      }
+      const result = await this.oauthLoginUseCase.execute(req.body);
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getOAuthProviders(req: Request, res: Response) {
+    res.json({
+      providers: [
+        { id: 'google', name: 'Google Workspace', type: 'OAuth2/OpenID Connect', authUrl: '/api/auth/oauth/google' },
+        { id: 'keycloak', name: 'Keycloak SSO', type: 'OpenID Connect', authUrl: '/api/auth/oauth/keycloak' },
+        { id: 'github', name: 'GitHub Enterprise', type: 'OAuth2', authUrl: '/api/auth/oauth/github' }
+      ]
+    });
   }
 }

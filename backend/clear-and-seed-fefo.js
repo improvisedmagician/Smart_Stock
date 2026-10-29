@@ -47,9 +47,9 @@ async function run() {
 
     // 3. Create Products
     const products = [
-      { sku: 'MED-001', name: 'Amoxicilina 500mg', description: 'Antibiótico de amplo espectro', category: 'Medicamentos', unit: 'CX', safetyStock: 100, supplierId },
-      { sku: 'MED-002', name: 'Dipirona Sódica 1g', description: 'Analgésico e antipirético', category: 'Medicamentos', unit: 'CX', safetyStock: 200, supplierId },
-      { sku: 'VAC-001', name: 'Vacina Antirrábica', description: 'Armazenamento refrigerado obrigatório', category: 'Vacinas', unit: 'AMP', safetyStock: 50, supplierId }
+      { sku: 'MED-001', name: 'Amoxicilina 500mg', description: 'AntibiÃ³tico de amplo espectro', category: 'Medicamentos', unit: 'CX', safetyStock: 100, supplierId },
+      { sku: 'MED-002', name: 'Dipirona SÃ³dica 1g', description: 'AnalgÃ©sico e antipirÃ©tico', category: 'Medicamentos', unit: 'CX', safetyStock: 200, supplierId },
+      { sku: 'VAC-001', name: 'Vacina AntirrÃ¡bica', description: 'Armazenamento refrigerado obrigatÃ³rio', category: 'Vacinas', unit: 'AMP', safetyStock: 50, supplierId }
     ];
 
     const createdProducts = [];
@@ -57,7 +57,7 @@ async function run() {
       const pReq = await fetch(baseURL + '/products', { method: 'POST', headers, body: JSON.stringify(p) });
       const pData = await pReq.json();
       createdProducts.push(pData);
-      console.log('Produto Farmacêutico criado:', pData.name);
+      console.log('Produto FarmacÃªutico criado:', pData.name);
     }
 
     // 4. Create Batches

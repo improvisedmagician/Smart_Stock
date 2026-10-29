@@ -10,11 +10,17 @@ export const pgPool = new Pool({
 });
 
 export const connectPostgres = async () => {
-  try {
-    await pgPool.query('SELECT 1');
-    console.log('PostgreSQL connected');
-  } catch (error) {
-    console.error('PostgreSQL connection error', error);
-    process.exit(1);
+  let connected = false;
+  let attempts = 0;
+  while (!connected) {
+    try {
+      await pgPool.query('SELECT 1');
+      console.log('PostgreSQL connected com sucesso!');
+      connected = true;
+    } catch (error: any) {
+      attempts++;
+      console.warn(`[Aguardando Banco] Tentativa ${attempts}: ${error.message}. Tentando novamente em 5s...`);
+      await new Promise(r => setTimeout(r, 5000));
+    }
   }
 };

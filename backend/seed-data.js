@@ -33,9 +33,9 @@ async function seed() {
 
     // 3. Create Products
     const products = [
-      { sku: 'SKU-001', name: 'Notebook Pro 15', description: 'Notebook para uso profissional', category: 'Eletrônicos', unit: 'UN', safetyStock: 10, supplierId },
-      { sku: 'SKU-002', name: 'Monitor 27 UltraHD', description: 'Monitor 4K', category: 'Eletrônicos', unit: 'UN', safetyStock: 5, supplierId },
-      { sku: 'SKU-003', name: 'Cabo HDMI 2m', description: 'Cabo de vídeo de alta definição', category: 'Acessórios', unit: 'CX', safetyStock: 50, supplierId }
+      { sku: 'SKU-001', name: 'Notebook Pro 15', description: 'Notebook para uso profissional', category: 'EletrÃ´nicos', unit: 'UN', safetyStock: 10, supplierId },
+      { sku: 'SKU-002', name: 'Monitor 27 UltraHD', description: 'Monitor 4K', category: 'EletrÃ´nicos', unit: 'UN', safetyStock: 5, supplierId },
+      { sku: 'SKU-003', name: 'Cabo HDMI 2m', description: 'Cabo de vÃ­deo de alta definiÃ§Ã£o', category: 'AcessÃ³rios', unit: 'CX', safetyStock: 50, supplierId }
     ];
 
     const createdProducts = [];

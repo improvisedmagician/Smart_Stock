@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Search, Plus, Edit2, Trash2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
-import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
 import { useAuth } from '../contexts/AuthContext';
@@ -53,7 +52,7 @@ export default function Products() {
     if (window.confirm('Tem certeza que deseja excluir?')) {
       try {
         await productsApi.delete(id);
-        toast.success('Produto excluÌdo com sucesso');
+        toast.success('Produto exclu√≠do com sucesso');
         fetchAll();
       } catch (error) {
         toast.error((error as any).response?.data?.error || 'Erro ao excluir produto');
@@ -64,7 +63,7 @@ export default function Products() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const formData = new FormData(e.target as HTMLFormElement);
-    const data = Object.fromEntries(formData.entries());
+    const data: any = Object.fromEntries(formData.entries());
     data.safetyStock = Number(data.safetyStock);
     
     try {
@@ -125,8 +124,8 @@ export default function Products() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Invent·rio</h1>
-          <p className="text-sm text-gray-500 mt-1">Gest„o visual de estoque e produtos.</p>
+          <h1 className="text-2xl font-bold text-gray-900">Invent√°rio</h1>
+          <p className="text-sm text-gray-500 mt-1">Gest√£o visual de estoque e produtos.</p>
         </div>
         {isGerente && (
           <Button onClick={openCreateModal}>
@@ -141,7 +140,7 @@ export default function Products() {
         <div className="flex gap-2 overflow-x-auto pb-1">
           {[
             { id: 'ALL', label: `Todos (${products.length})`, cl: 'hover:bg-gray-100' },
-            { id: 'AVAILABLE', label: `DisponÌvel (${productsWithStats.filter(p => !p.isOutOfStock).length})`, cl: 'hover:bg-emerald-50 text-emerald-700 border-emerald-200' },
+            { id: 'AVAILABLE', label: `Dispon√≠vel (${productsWithStats.filter(p => !p.isOutOfStock).length})`, cl: 'hover:bg-emerald-50 text-emerald-700 border-emerald-200' },
             { id: 'EXPIRING_SOON', label: `Vencendo (${productsWithStats.filter(p => p.hasExpiringSoon).length})`, cl: 'hover:bg-orange-50 text-orange-700 border-orange-200' },
             { id: 'OUT_OF_STOCK', label: `Esgotado (${productsWithStats.filter(p => p.isOutOfStock).length})`, cl: 'hover:bg-red-50 text-red-700 border-red-200' },
           ].map(f => (
@@ -175,8 +174,8 @@ export default function Products() {
                 <th className="p-4 font-medium pl-6">SKU</th>
                 <th className="p-4 font-medium">Produto</th>
                 <th className="p-4 font-medium">Fornecedor</th>
-                <th className="p-4 font-medium min-w-[200px]">NÌvel do Estoque</th>
-                <th className="p-4 font-medium text-right pr-6">AÁıes</th>
+                <th className="p-4 font-medium min-w-[200px]">N√≠vel do Estoque</th>
+                <th className="p-4 font-medium text-right pr-6">A√ß√µes</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50 text-sm">
@@ -190,7 +189,7 @@ export default function Products() {
                     <div className="text-xs text-gray-500">{p.category}</div>
                   </td>
                   <td className="p-4 text-gray-600">
-                    {supplierMap[p.supplierId] || 'ó'}
+                    {supplierMap[p.supplierId] || '-'}
                   </td>
                   <td className="p-4">
                     <div className="flex flex-col gap-1">
@@ -203,7 +202,7 @@ export default function Products() {
                       <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
                         <div className={`h-full rounded-full transition-all ${getProgressBarColor(p)}`} style={{ width: `${getProgressPercentage(p)}%` }}></div>
                       </div>
-                      {p.hasExpiringSoon && <span className="text-[10px] text-orange-600 font-medium">ContÈm lotes a vencer</span>}
+                      {p.hasExpiringSoon && <span className="text-[10px] text-orange-600 font-medium">Cont√©m lotes a vencer</span>}
                     </div>
                   </td>
                   <td className="p-4 pr-6 text-right">

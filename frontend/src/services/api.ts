@@ -31,9 +31,16 @@ api.interceptors.response.use(
 export const auditApi = { list: () => api.get('/audit') };
 export const authApi = {
   login: (data: any) => api.post('/auth/login', data),
+  oauthLogin: (data: any) => api.post('/auth/oauth', data),
+  getOAuthProviders: () => api.get('/auth/oauth/providers'),
   getProfile: () => api.get('/auth/profile'),
   register: (data: any) => api.post('/auth/register', data),
   listUsers: () => api.get('/auth/users'),
+};
+
+export const reportsApi = {
+  exportInventoryCsv: () => api.get('/reports/inventory/export-csv', { responseType: 'blob' }),
+  exportLossesCsv: () => api.get('/reports/losses/export-csv', { responseType: 'blob' }),
 };
 
 export const productsApi = {
@@ -53,6 +60,7 @@ export const suppliersApi = {
 export const batchesApi = {
   list: (productId?: string) => api.get('/batches', { params: { productId } }),
   register: (data: any) => api.post('/batches/register', data),
+  previewExpedition: (data: any) => api.post('/batches/expedition/preview', data),
   expedition: (data: any) => api.post('/batches/expedition', data),
 };
 

@@ -1,0 +1,1 @@
+export interface QualityInspection { id: string; batchId: string; inspectorId: string; approved: boolean; notes?: string; inspectionDate: Date; }

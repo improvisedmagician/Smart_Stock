@@ -1,0 +1,1 @@
+export interface Location { id: string; aisle: string; shelf: string; description?: string; }

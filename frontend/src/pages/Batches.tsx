@@ -6,8 +6,10 @@ import { exportToCsv } from '../utils/exportCsv';
 
 const STATUS_STYLES: Record<string, { icon: React.ReactNode; label: string; cls: string }> = {
   DISPONIVEL: { icon: <CheckCircle size={14} />, label: 'Disponível', cls: 'bg-green-100 text-green-700' },
+  QUARENTENA: { icon: <AlertTriangle size={14} />, label: 'Quarentena', cls: 'bg-amber-100 text-amber-800' },
   VENCIDO:    { icon: <XCircle    size={14} />, label: 'Vencido',    cls: 'bg-red-100 text-red-700' },
   ESGOTADO:   { icon: <XCircle    size={14} />, label: 'Esgotado',   cls: 'bg-gray-100 text-gray-600' },
+  REPROVADO:  { icon: <XCircle    size={14} />, label: 'Reprovado',  cls: 'bg-rose-100 text-rose-800' },
 };
 
 function daysUntilExpiry(dateStr: string) {
@@ -64,11 +66,15 @@ export default function Batches() {
     let matchStatus = false;
     const isVencido = b.status === 'VENCIDO' || daysUntilExpiry(b.expiryDate ?? b.expiry_date) < 0;
     const isEsgotado = b.status === 'ESGOTADO';
+    const isQuarentena = b.status === 'QUARENTENA';
+    const isReprovado = b.status === 'REPROVADO';
     const isDisponivel = b.status === 'DISPONIVEL' && !isVencido;
 
     if (statusFilter === 'TODOS') matchStatus = true;
     else if (statusFilter === 'VENCIDO') matchStatus = isVencido;
     else if (statusFilter === 'ESGOTADO') matchStatus = isEsgotado;
+    else if (statusFilter === 'QUARENTENA') matchStatus = isQuarentena;
+    else if (statusFilter === 'REPROVADO') matchStatus = isReprovado;
     else if (statusFilter === 'DISPONIVEL') matchStatus = isDisponivel;
 
     return matchName && matchStatus;
@@ -89,7 +95,7 @@ export default function Batches() {
               'Fabricação': new Date(b.manufactureDate ?? b.data_fabricacao).toLocaleDateString('pt-BR'),
               'Validade': new Date(b.expiryDate ?? b.data_validade).toLocaleDateString('pt-BR'),
               'Qtde Inicial': b.initialQuantity ?? b.quantidade_inicial,
-              'Qtde Atual': b.currentQuantity ?? b.quantidade_disponivel,
+              'Qtde Atual': b.currentQuantity ?? b.quantidade_disponivel ?? b.quantidade_atual,
               'Status': b.status
             })))}
             className="flex items-center gap-2 px-3 py-2 text-sm bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition-colors"
@@ -111,7 +117,7 @@ export default function Batches() {
           onChange={e => setFilter(e.target.value)}
           className="border rounded-lg px-3 py-2 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-primary"
         />
-        {['TODOS', 'DISPONIVEL', 'VENCIDO', 'ESGOTADO'].map(s => (
+        {['TODOS', 'DISPONIVEL', 'QUARENTENA', 'VENCIDO', 'ESGOTADO'].map(s => (
           <button key={s} onClick={() => setStatusFilter(s)}
             className={`px-3 py-2 text-sm rounded-lg border transition-colors ${statusFilter === s ? 'bg-primary text-white border-primary' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
             {s === 'TODOS' ? 'Todos' : STATUS_STYLES[s]?.label}
@@ -120,11 +126,12 @@ export default function Batches() {
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {[
           { label: 'Total de Lotes', value: batches.length, color: 'text-blue-600', bg: 'bg-blue-50' },
-          { label: 'Disponíveis', value: batches.filter(b => b.status === 'DISPONIVEL').length, color: 'text-green-600', bg: 'bg-green-50' },
-          { label: 'Vencendo em 30d', value: batches.filter(b => b.status === 'DISPONIVEL' && daysUntilExpiry(b.expiryDate ?? b.expiry_date) <= 30).length, color: 'text-orange-600', bg: 'bg-orange-50' },
+          { label: 'Disponíveis', value: batches.filter(b => b.status === 'DISPONIVEL' && daysUntilExpiry(b.expiryDate ?? b.expiry_date) >= 0).length, color: 'text-green-600', bg: 'bg-green-50' },
+          { label: 'Em Quarentena', value: batches.filter(b => b.status === 'QUARENTENA').length, color: 'text-amber-600', bg: 'bg-amber-50' },
+          { label: 'Vencendo em 30d', value: batches.filter(b => b.status === 'DISPONIVEL' && daysUntilExpiry(b.expiryDate ?? b.expiry_date) <= 30 && daysUntilExpiry(b.expiryDate ?? b.expiry_date) >= 0).length, color: 'text-orange-600', bg: 'bg-orange-50' },
           { label: 'Vencidos', value: batches.filter(b => b.status === 'VENCIDO' || daysUntilExpiry(b.expiryDate ?? b.expiry_date) < 0).length, color: 'text-red-600', bg: 'bg-red-50' },
         ].map(card => (
           <div key={card.label} className={`${card.bg} rounded-xl p-4`}>
@@ -155,7 +162,12 @@ export default function Batches() {
                 const expiryDate = batch.expiryDate ?? batch.expiry_date;
                 const manufactureDate = batch.manufactureDate ?? batch.data_fabricacao;
                 const days = daysUntilExpiry(expiryDate);
-                const rowBg = days < 0 ? 'bg-red-50' : days <= 30 ? 'bg-orange-50' : '';
+                const isQuarentena = batch.status === 'QUARENTENA';
+                const isReprovado = batch.status === 'REPROVADO';
+                const isVencido = batch.status === 'VENCIDO' || days < 0;
+                const isEsgotado = batch.status === 'ESGOTADO';
+                const rowBg = isVencido ? 'bg-red-50' : isQuarentena ? 'bg-amber-50' : isReprovado ? 'bg-rose-50' : days <= 30 ? 'bg-orange-50' : '';
+                const currentQty = batch.currentQuantity ?? batch.quantidade_disponivel ?? batch.quantidade_atual ?? 0;
                 return (
                   <tr key={batch.id} className={`${rowBg} hover:bg-gray-50 transition-colors`}>
                     <td className="px-4 py-3">
@@ -173,15 +185,13 @@ export default function Batches() {
                     <td className="px-4 py-3"><ExpiryBadge date={expiryDate} /></td>
                     <td className="px-4 py-3 text-sm text-gray-600">{batch.initialQuantity ?? batch.quantidade_inicial}</td>
                     <td className="px-4 py-3">
-                      <span className={`text-sm font-semibold ${(batch.currentQuantity ?? batch.quantidade_atual) === 0 ? 'text-red-500' : 'text-gray-900'}`}>
-                        {batch.currentQuantity ?? batch.quantidade_atual}
+                      <span className={`text-sm font-semibold ${currentQty === 0 ? 'text-red-500' : 'text-gray-900'}`}>
+                        {currentQty}
                       </span>
                     </td>
                     <td className="px-4 py-3">
                       {(() => {
-                        const isVencido = batch.status === 'VENCIDO' || days < 0;
-                        const isEsgotado = batch.status === 'ESGOTADO';
-                        const effectiveStatus = isVencido ? 'VENCIDO' : isEsgotado ? 'ESGOTADO' : 'DISPONIVEL';
+                        const effectiveStatus = isVencido ? 'VENCIDO' : isReprovado ? 'REPROVADO' : isEsgotado ? 'ESGOTADO' : isQuarentena ? 'QUARENTENA' : 'DISPONIVEL';
                         const s = STATUS_STYLES[effectiveStatus] ?? STATUS_STYLES['DISPONIVEL'];
                         return (
                           <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${s.cls}`}>

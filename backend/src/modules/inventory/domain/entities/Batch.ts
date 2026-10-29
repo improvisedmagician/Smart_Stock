@@ -16,4 +16,6 @@ export interface BatchAllocation {
   batchNumber: string;
   expiryDate: Date;
   quantityToPick: number;
+  expirationDate?: string | Date;
+  quantity?: number;
 }

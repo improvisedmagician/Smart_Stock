@@ -1,7 +1,7 @@
-﻿import React, { useState, useEffect } from 'react';
-import { auditApi } from '../services/api';
+import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { Shield, Activity, Plus, Edit, Trash2, LogIn, FileText } from 'lucide-react';
+import { auditApi } from '../services/api';
+import { Activity, Plus, Edit, Trash2, LogIn, FileText } from 'lucide-react';
 
 const ACTION_ICONS: Record<string, React.ReactNode> = {
   CREATE: <Plus size={16} className="text-green-500" />,

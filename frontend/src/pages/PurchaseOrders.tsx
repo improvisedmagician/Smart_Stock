@@ -1,9 +1,8 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { Button } from '../components/ui/Button';
-import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
-import { Plus, MoreVertical, Package, AlertCircle, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { Plus, Package, AlertCircle, RefreshCw, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { purchaseOrdersApi, productsApi, suppliersApi } from '../services/api';
 
@@ -181,6 +180,7 @@ export default function PurchaseOrders() {
               ))}
             </select>
           </div>
+          <Input label="Observações" value={notes} onChange={e => setNotes(e.target.value)} />
           <Input label="Quantidade" type="number" min="1" value={quantity} onChange={e => setQuantity(Number(e.target.value))} required />
           <div className="flex justify-end gap-3 pt-4 border-t">
             <Button variant="outline" type="button" onClick={() => setIsModalOpen(false)}>Cancelar</Button>

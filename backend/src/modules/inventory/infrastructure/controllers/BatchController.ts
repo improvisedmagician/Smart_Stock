@@ -26,10 +26,18 @@ export class BatchController {
     } catch (e) { next(e); }
   }
 
+  async preview(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const { productId, quantity } = req.body;
+      const result = await this.expUseCase.preview(productId, Number(quantity));
+      res.json(result);
+    } catch (e) { next(e); }
+  }
+
   async expedition(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const { productId, quantity } = req.body;
-      const result = await this.expUseCase.execute(productId, quantity, req.user!.userId, req.user!.name);
+      const result = await this.expUseCase.execute(productId, Number(quantity), req.user!.userId, req.user!.name);
       res.json(result);
     } catch (e) { next(e); }
   }

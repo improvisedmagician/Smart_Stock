@@ -54,7 +54,7 @@ export default function Suppliers() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const formData = new FormData(e.target as HTMLFormElement);
-    const data = Object.fromEntries(formData.entries());
+    const data: any = Object.fromEntries(formData.entries());
     data.leadTimeDays = Number(data.leadTimeDays);
     
     try {
@@ -72,6 +72,14 @@ export default function Suppliers() {
     }
   };
   
+  const filteredSuppliers = suppliers.filter(s => {
+    if (!search) return true;
+    const term = search.toLowerCase();
+    const name = (s.companyName ?? s.razao_social ?? '').toLowerCase();
+    const cnpj = (s.cnpj ?? '').toLowerCase();
+    return name.includes(term) || cnpj.includes(term);
+  });
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -90,7 +98,7 @@ export default function Suppliers() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
             <input 
               type="text" 
-              placeholder="Buscar..." 
+              placeholder="Buscar por razão social ou CNPJ..." 
               className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary" 
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -110,12 +118,12 @@ export default function Suppliers() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-sm">
-              {suppliers.map(s => (
+              {filteredSuppliers.map(s => (
                 <tr key={s.id} className="hover:bg-gray-50">
-                  <td className="p-4 text-gray-900">{s.cnpj}</td>
-                  <td className="p-4 text-gray-600">{s.companyName}</td>
-                  <td className="p-4 text-gray-600">{s.leadTimeDays}</td>
-                  <td className="p-4"><Badge variant={s.active ? 'success' : 'danger'}>{s.active ? 'Ativo' : 'Inativo'}</Badge></td>
+                  <td className="p-4 text-gray-900 font-mono">{s.cnpj}</td>
+                  <td className="p-4 font-medium text-gray-900">{s.companyName ?? s.razao_social}</td>
+                  <td className="p-4 text-gray-600">{s.leadTimeDays ?? s.lead_time_dias}</td>
+                  <td className="p-4"><Badge variant={s.active !== false ? 'success' : 'danger'}>{s.active !== false ? 'Ativo' : 'Inativo'}</Badge></td>
                   <td className="p-4">
                     {isGerente && (
                       <div className="flex items-center gap-2">

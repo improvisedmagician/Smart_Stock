@@ -1,0 +1,1 @@
+export interface Carrier { id: string; cnpj: string; name: string; phone?: string; }

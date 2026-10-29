@@ -37,7 +37,9 @@ export class FEFOService {
         batchId: batch.id,
         batchNumber: batch.batchNumber,
         expiryDate: batch.expiryDate,
-        quantityToPick: pick
+        expirationDate: batch.expiryDate,
+        quantityToPick: pick,
+        quantity: pick
       });
       remaining -= pick;
     }

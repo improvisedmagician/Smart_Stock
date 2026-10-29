@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Package, Truck, ShoppingCart, AlertTriangle, Clock, PlayCircle, Download } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, LineChart, Line, Cell } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { dashboardApi } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
 import toast from 'react-hot-toast';

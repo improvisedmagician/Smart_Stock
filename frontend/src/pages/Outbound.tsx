@@ -13,34 +13,55 @@ export default function Outbound() {
   const [selectedProductId, setSelectedProductId] = useState('');
   const [quantity, setQuantity] = useState('');
 
+  const [confirming, setConfirming] = useState(false);
+
   useEffect(() => {
     productsApi.list().then(res => setProducts(res.data)).catch(() => toast.error('Erro ao carregar produtos'));
   }, []);
 
   const handleCalculate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedProductId || Number(quantity) <= 0) {
+      toast.error('Informe o produto e a quantidade desejada');
+      return;
+    }
     setLoading(true);
     try {
-      const response = await batchesApi.expedition({
+      const response = await batchesApi.previewExpedition({
         productId: selectedProductId,
         quantity: Number(quantity)
       });
-      setAllocations(response.data?.allocations || [
-        { batchNumber: 'L-AUTO', expirationDate: '2026-12-31', quantity: Number(quantity) }
-      ]);
+      const allocs = response.data?.allocations ?? [];
+      if (allocs.length === 0) {
+        toast.error('Nenhum lote disponível para atender a quantidade solicitada');
+        return;
+      }
+      setAllocations(allocs);
       setStep(2);
-    } catch (error) {
-      toast.error('Erro ao processar expedição');
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || 'Erro ao calcular alocação FEFO');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleConfirm = () => {
-    toast.success('Expedição confirmada!');
-    setStep(1);
-    setQuantity('');
-    setSelectedProductId('');
+  const handleConfirm = async () => {
+    setConfirming(true);
+    try {
+      await batchesApi.expedition({
+        productId: selectedProductId,
+        quantity: Number(quantity)
+      });
+      toast.success('Expedição confirmada e estoque atualizado com sucesso!');
+      setStep(1);
+      setQuantity('');
+      setSelectedProductId('');
+      setAllocations([]);
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || 'Erro ao confirmar expedição');
+    } finally {
+      setConfirming(false);
+    }
   };
 
   return (
@@ -99,19 +120,24 @@ export default function Outbound() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {allocations.map((alloc, i) => (
-                    <tr key={i}>
-                      <td className="p-4 font-medium text-gray-900">{alloc.batchNumber}</td>
-                      <td className="p-4"><Badge variant="warning">{alloc.expirationDate}</Badge></td>
-                      <td className="p-4 text-right font-bold text-primary">{alloc.quantity}</td>
-                    </tr>
-                  ))}
+                  {allocations.map((alloc, i) => {
+                    const expiry = alloc.expiryDate ?? alloc.expirationDate;
+                    const formattedDate = expiry ? new Date(expiry).toLocaleDateString('pt-BR') : '—';
+                    const qty = alloc.quantityToPick ?? alloc.quantity ?? 0;
+                    return (
+                      <tr key={i}>
+                        <td className="p-4 font-mono font-medium text-gray-900">{alloc.batchNumber}</td>
+                        <td className="p-4"><Badge variant="warning">{formattedDate}</Badge></td>
+                        <td className="p-4 text-right font-bold text-primary">{qty}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
                 <tfoot className="bg-gray-50 font-bold">
                   <tr>
                     <td colSpan={2} className="p-4 text-right">Total a Retirar:</td>
                     <td className="p-4 text-right text-lg text-gray-900">
-                      {allocations.reduce((acc, curr) => acc + curr.quantity, 0)}
+                      {allocations.reduce((acc, curr) => acc + (curr.quantityToPick ?? curr.quantity ?? 0), 0)}
                     </td>
                   </tr>
                 </tfoot>
@@ -121,12 +147,14 @@ export default function Outbound() {
           
           <div className="bg-amber-50 p-4 rounded-lg border border-amber-200 flex gap-3 text-amber-800">
             <AlertTriangle className="shrink-0" />
-            <p className="text-sm">Confirme a retirada dos lotes indicados acima.</p>
+            <p className="text-sm">Confirme a retirada dos lotes indicados acima para registrar a baixa definitiva no estoque.</p>
           </div>
 
           <div className="flex gap-4">
-            <Button variant="outline" onClick={() => setStep(1)}>Voltar</Button>
-            <Button variant="primary" onClick={handleConfirm} className="flex-1 sm:flex-none">
+            <Button variant="outline" disabled={confirming} onClick={() => { setStep(1); setAllocations([]); }}>
+              Voltar
+            </Button>
+            <Button variant="primary" loading={confirming} onClick={handleConfirm} className="flex-1 sm:flex-none">
               <CheckCircle2 className="w-4 h-4 mr-2" /> Confirmar Expedição
             </Button>
           </div>

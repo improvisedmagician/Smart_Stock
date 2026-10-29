@@ -20,6 +20,7 @@ const controller = new BatchController(
 router.use(authMiddleware);
 router.get('/', (req, res, next) => controller.list(req, res, next));
 router.post('/register', (req, res, next) => controller.register(req, res, next));
+router.post('/expedition/preview', (req, res, next) => controller.preview(req, res, next));
 router.post('/expedition', (req, res, next) => controller.expedition(req, res, next));
 
 export default router;

@@ -10,6 +10,16 @@ export class ExpeditionUseCase {
     private productRepo: ProductRepositoryPort
   ) {}
 
+  async preview(productId: string, quantity: number) {
+    const product = await this.productRepo.findById(productId);
+    if (!product) throw new AppError('Produto não encontrado', 404);
+
+    const batches = await this.batchRepo.findByProductId(productId);
+    const allocations = FEFOService.allocate(batches, quantity);
+
+    return { allocations, totalPicked: quantity };
+  }
+
   async execute(productId: string, quantity: number, userId: string, userName: string) {
     const product = await this.productRepo.findById(productId);
     if (!product) throw new AppError('Produto não encontrado', 404);

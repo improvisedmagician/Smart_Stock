@@ -1,0 +1,1 @@
+export interface StockMovement { id: string; batchId: string; userId?: string; type: "ENTRADA" | "SAIDA" | "AJUSTE" | "PERDA_VENCIMENTO"; quantity: number; notes?: string; movementDate: Date; }

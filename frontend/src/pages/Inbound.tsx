@@ -16,7 +16,7 @@ export default function Inbound() {
     setLoading(true);
     
     const formData = new FormData(e.target as HTMLFormElement);
-    const data = Object.fromEntries(formData.entries());
+    const data: any = Object.fromEntries(formData.entries());
     data.quantity = Number(data.quantity);
     
     try {

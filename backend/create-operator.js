@@ -5,7 +5,7 @@ const pool = new Pool({ connectionString: "postgresql://postgres.secvimcyoqqwpkr
 async function run() {
   const hash = await bcrypt.hash("operador123", 10);
   const q = "INSERT INTO tb_usuario (nome, email, senha_hash, perfil_id, ativo) VALUES ($1, $2, $3, (SELECT id FROM tb_perfil_acesso WHERE nome = $4), true) ON CONFLICT (email) DO NOTHING";
-  await pool.query(q, ["Estoquista Jo„o", "operador@smartstock.com", hash, "OPERADOR"]);
+  await pool.query(q, ["Estoquista Jo√£o", "operador@smartstock.com", hash, "OPERADOR"]);
   console.log("Operador criado!");
   process.exit(0);
 }

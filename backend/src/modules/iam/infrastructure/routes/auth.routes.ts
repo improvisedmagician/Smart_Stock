@@ -1,9 +1,10 @@
-﻿import { Router } from 'express';
+import { Router } from 'express';
 import { AuthController } from '../controllers/AuthController';
 import { LoginUseCase } from '../../application/usecases/LoginUseCase';
 import { RegisterUseCase } from '../../application/usecases/RegisterUseCase';
 import { GetProfileUseCase } from '../../application/usecases/GetProfileUseCase';
 import { ListUsersUseCase } from '../../application/usecases/ListUsersUseCase';
+import { OAuthLoginUseCase } from '../../application/usecases/OAuthLoginUseCase';
 import { PostgresUserRepository } from '../adapters/PostgresUserRepository';
 import { pgPool } from '../../../../shared/database/postgres';
 import { authMiddleware } from '../../../../shared/middleware/auth.middleware';
@@ -15,17 +16,25 @@ const authController = new AuthController(
   new LoginUseCase(userRepository),
   new RegisterUseCase(userRepository),
   new GetProfileUseCase(userRepository),
-  new ListUsersUseCase(userRepository)
+  new ListUsersUseCase(userRepository),
+  new OAuthLoginUseCase(userRepository)
 );
 
-// Public
+// Public Auth (Credentials & OAuth2/OpenID Connect)
 router.post('/login', (req, res, next) => authController.login(req, res, next));
+router.get('/oauth/providers', (req, res) => authController.getOAuthProviders(req, res));
+router.post('/oauth', (req, res, next) => authController.oauthLogin(req, res, next));
+router.post('/oauth/callback', (req, res, next) => authController.oauthLogin(req, res, next));
 
-// Protected
+// Protected Profile
 router.get('/profile', authMiddleware, (req, res, next) => authController.profile(req, res, next));
 
-// Gerente only
+// User Management (accessible via /api/auth/users or /api/users)
 router.post('/register', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.register(req, res, next));
 router.get('/users', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.list(req, res, next));
+
+// Direct aliases for /api/users root mounting
+router.get('/', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.list(req, res, next));
+router.post('/', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.register(req, res, next));
 
 export default router;
