@@ -48,6 +48,8 @@ export const productsApi = {
   create: (data: any) => api.post('/products', data),
   update: (id: string, data: any) => api.put(`/products/${id}`, data),
   delete: (id: string) => api.delete(`/products/${id}`),
+  downloadTemplateCsv: () => api.get('/products/template-csv', { responseType: 'blob' }),
+  importCsv: (csv: string) => api.post('/products/import-csv', { csv }),
 };
 
 export const suppliersApi = {

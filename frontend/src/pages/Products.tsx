@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Plus, Edit2, Trash2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Search, Plus, Edit2, Trash2, Upload, Download, FileSpreadsheet, CheckCircle2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
@@ -18,6 +18,14 @@ export default function Products() {
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<any>(null);
+
+  // Estados para Importação de CSV
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [csvFileName, setCsvFileName] = useState('');
+  const [csvRawText, setCsvRawText] = useState('');
+  const [parsedPreview, setParsedPreview] = useState<any[]>([]);
+  const [isImporting, setIsImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchAll = async () => {
     try {
@@ -81,9 +89,134 @@ export default function Products() {
     }
   };
 
+  // Funções de Importação CSV e Download de Modelo
+  const handleDownloadTemplate = async () => {
+    try {
+      const res = await productsApi.downloadTemplateCsv();
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'modelo_importacao_produtos.csv');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.success('Modelo CSV baixado com sucesso!');
+    } catch (error) {
+      toast.error('Erro ao baixar modelo de importação');
+    }
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.name.endsWith('.csv')) {
+      toast.error('Por favor, selecione um arquivo válido com extensão .csv');
+      return;
+    }
+
+    setCsvFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target?.result as string;
+      setCsvRawText(text);
+      parsePreview(text);
+    };
+    reader.readAsText(file, 'UTF-8');
+  };
+
+  const parsePreview = (csvText: string) => {
+    const lines = csvText
+      .replace(/^\uFEFF/, '')
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(l => l.length > 0);
+
+    if (lines.length < 2) {
+      setParsedPreview([]);
+      return;
+    }
+
+    const delimiter = lines[0].includes(';') ? ';' : ',';
+    const headers = lines[0].split(delimiter).map(h => 
+      h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')
+    );
+
+    const skuIdx = headers.findIndex(h => ['sku', 'codigo', 'cod'].includes(h));
+    const nameIdx = headers.findIndex(h => ['name', 'nome', 'nomeproduto', 'produto', 'descricao'].includes(h));
+    const catIdx = headers.findIndex(h => ['category', 'categoria', 'tipo'].includes(h));
+    const unitIdx = headers.findIndex(h => ['unit', 'unidade', 'un'].includes(h));
+    const stockIdx = headers.findIndex(h => ['safetystock', 'estoqueseguranca', 'seguranca'].includes(h));
+    const supIdx = headers.findIndex(h => ['suppliercnpj', 'cnpj', 'cnpjfornecedor', 'fornecedor', 'supplier'].includes(h));
+
+    const previewRows: any[] = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(delimiter).map(c => c.trim().replace(/^"|"$/g, ''));
+      const sku = skuIdx !== -1 ? cols[skuIdx] : cols[0];
+      const name = nameIdx !== -1 ? cols[nameIdx] : cols[1];
+      const category = catIdx !== -1 && cols[catIdx] ? cols[catIdx] : 'Geral';
+      const unit = unitIdx !== -1 && cols[unitIdx] ? cols[unitIdx] : 'UN';
+      const safetyStock = stockIdx !== -1 && cols[stockIdx] ? cols[stockIdx] : '0';
+      const supplier = supIdx !== -1 && cols[supIdx] ? cols[supIdx] : '-';
+
+      if (sku || name) {
+        previewRows.push({
+          row: i + 1,
+          sku: sku || 'N/A',
+          name: name || 'N/A',
+          category,
+          unit,
+          safetyStock,
+          supplier,
+          isValid: !!sku && !!name
+        });
+      }
+    }
+    setParsedPreview(previewRows);
+  };
+
+  const handleConfirmImport = async () => {
+    if (!csvRawText) {
+      toast.error('Nenhum arquivo CSV carregado');
+      return;
+    }
+
+    setIsImporting(true);
+    try {
+      const res = await productsApi.importCsv(csvRawText);
+      const data = res.data;
+      
+      if (data.errors && data.errors.length > 0) {
+        toast(() => (
+          <div className="text-xs">
+            <span className="font-semibold block text-sm mb-1 text-orange-700">Importação com Avisos:</span>
+            {data.importedCount} novos, {data.updatedCount} atualizados.
+            <div className="mt-1 text-red-600 max-h-20 overflow-y-auto">
+              {data.errors.map((err: any, idx: number) => (
+                <div key={idx}>Linha {err.row}: {err.error}</div>
+              ))}
+            </div>
+          </div>
+        ), { duration: 6000 });
+      } else {
+        toast.success(`Importação concluída! ${data.importedCount} novos itens e ${data.updatedCount} atualizados.`);
+      }
+
+      setIsImportModalOpen(false);
+      setCsvFileName('');
+      setCsvRawText('');
+      setParsedPreview([]);
+      fetchAll();
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao processar importação do CSV');
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
   const supplierMap = Object.fromEntries(suppliers.map(s => [s.id, s.tradeName || s.companyName || s.razao_social]));
 
-  // Calculate stats for products
+  // Estatísticas dos produtos
   const productsWithStats = products.map(p => {
     const pBatches = batches.filter(b => b.productId === p.id && b.status !== 'VENCIDO');
     const totalStock = pBatches.reduce((acc, b) => acc + (b.currentQuantity || 0), 0);
@@ -115,7 +248,6 @@ export default function Products() {
 
   const getProgressPercentage = (p: any) => {
     const safe = p.safetyStock || 1;
-    // Visually cap at 100% or slightly more
     const pct = (p.totalStock / (safe * 2)) * 100;
     return Math.min(Math.max(pct, 0), 100);
   };
@@ -124,14 +256,20 @@ export default function Products() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Inventário</h1>
-          <p className="text-sm text-gray-500 mt-1">Gestão visual de estoque e produtos.</p>
+          <h1 className="text-2xl font-bold text-gray-900">Inventário de Produtos</h1>
+          <p className="text-sm text-gray-500 mt-1">Gestão visual de estoque, catálogo e importação em lote.</p>
         </div>
         {isGerente && (
-          <Button onClick={openCreateModal}>
-            <Plus className="w-4 h-4 mr-2" />
-            Adicionar Item
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => setIsImportModalOpen(true)} className="flex items-center gap-2">
+              <Upload className="w-4 h-4 text-primary" />
+              Importar CSV
+            </Button>
+            <Button onClick={openCreateModal}>
+              <Plus className="w-4 h-4 mr-2" />
+              Adicionar Item
+            </Button>
+          </div>
         )}
       </div>
 
@@ -229,6 +367,7 @@ export default function Products() {
         </div>
       </div>
 
+      {/* Modal de Criação / Edição Individual */}
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingProduct ? 'Editar Produto' : 'Novo Produto'}>
         <form onSubmit={handleSave} className="space-y-4">
           <Input name="sku" label="SKU" defaultValue={editingProduct?.sku} required />
@@ -253,6 +392,107 @@ export default function Products() {
             <Button type="submit">Salvar</Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal de Importação de Produtos via CSV */}
+      <Modal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} title="Importar Lista de Produtos (CSV)">
+        <div className="space-y-5">
+          {/* Caixa de Ajuda / Download de Modelo */}
+          <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <FileSpreadsheet className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
+              <div>
+                <p className="text-sm font-semibold text-blue-900">Modelo Oficial de Importação</p>
+                <p className="text-xs text-blue-700 mt-0.5">
+                  Baixe a planilha modelo (.csv) com o formato de colunas esperado para garantir importação sem falhas.
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={handleDownloadTemplate}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-blue-700 text-xs font-semibold rounded-lg border border-blue-300 hover:bg-blue-50 shadow-sm transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Baixar Modelo CSV
+            </button>
+          </div>
+
+          {/* Área de Seleção de Arquivo */}
+          <div 
+            onClick={() => fileInputRef.current?.click()}
+            className="border-2 border-dashed border-gray-300 hover:border-primary rounded-xl p-6 text-center cursor-pointer transition-colors bg-gray-50/50 hover:bg-blue-50/30"
+          >
+            <input 
+              ref={fileInputRef}
+              type="file" 
+              accept=".csv" 
+              onChange={handleFileChange} 
+              className="hidden" 
+            />
+            <Upload className="w-8 h-8 text-gray-400 mx-auto mb-2" />
+            <p className="text-sm font-medium text-gray-800">
+              {csvFileName ? `Arquivo selecionado: ${csvFileName}` : 'Clique para selecionar seu arquivo .CSV'}
+            </p>
+            <p className="text-xs text-gray-500 mt-1">Suporta formato padrão separado por vírgula (,) ou ponto e vírgula (;)</p>
+          </div>
+
+          {/* Pré-visualização dos Itens */}
+          {parsedPreview.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Pré-visualização ({parsedPreview.length} itens encontrados)
+                </span>
+                <span className="text-xs text-emerald-600 font-medium flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Pronto para importar
+                </span>
+              </div>
+              <div className="max-h-48 overflow-y-auto border border-gray-200 rounded-lg">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-gray-100 text-gray-600 sticky top-0">
+                    <tr>
+                      <th className="p-2 pl-3">SKU</th>
+                      <th className="p-2">Nome</th>
+                      <th className="p-2">Categoria</th>
+                      <th className="p-2">Unidade</th>
+                      <th className="p-2">Estoque Seg.</th>
+                      <th className="p-2 pr-3">Fornecedor</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {parsedPreview.slice(0, 15).map((row, i) => (
+                      <tr key={i} className="hover:bg-gray-50">
+                        <td className="p-2 pl-3 font-mono font-semibold text-gray-700">{row.sku}</td>
+                        <td className="p-2 text-gray-900">{row.name}</td>
+                        <td className="p-2 text-gray-500">{row.category}</td>
+                        <td className="p-2 text-gray-600">{row.unit}</td>
+                        <td className="p-2 text-gray-600">{row.safetyStock}</td>
+                        <td className="p-2 pr-3 text-gray-500 truncate max-w-[120px]">{row.supplier}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {parsedPreview.length > 15 && (
+                <p className="text-[11px] text-gray-400 text-center">... e mais {parsedPreview.length - 15} produtos</p>
+              )}
+            </div>
+          )}
+
+          {/* Ações do Modal */}
+          <div className="flex items-center justify-end gap-2 pt-4 border-t">
+            <Button variant="outline" onClick={() => setIsImportModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button 
+              onClick={handleConfirmImport} 
+              disabled={parsedPreview.length === 0 || isImporting}
+              className="flex items-center gap-2"
+            >
+              {isImporting ? 'Importando...' : `Confirmar e Importar (${parsedPreview.length})`}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );
