@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Package, Truck, ShoppingCart, AlertTriangle, Clock, PlayCircle, Download } from 'lucide-react';
+import { Package, Truck, ShoppingCart, AlertTriangle, Clock, PlayCircle, Download, CheckCircle2, TrendingDown } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { dashboardApi } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
@@ -106,8 +106,9 @@ export default function Dashboard() {
             </select>
           </div>
           {expiring.length === 0 ? (
-            <div className="h-52 flex items-center justify-center text-gray-400 text-sm">
-              ✅ Nenhum lote a vencer nesse período.
+            <div className="h-52 flex items-center justify-center text-gray-400 text-sm gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+              <span>Nenhum lote a vencer nesse período.</span>
             </div>
           ) : (
             <div className="h-52">
@@ -145,7 +146,10 @@ export default function Dashboard() {
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <div>
-            <h3 className="text-base font-semibold text-gray-900">📉 Perdas por Vencimento</h3>
+            <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">
+              <TrendingDown className="w-4 h-4 text-red-500" />
+              <span>Perdas por Vencimento</span>
+            </h3>
             <p className="text-xs text-gray-500 mt-0.5">Produtos com lotes vencidos no sistema — total: <strong className="text-red-600">{totalLostUnits} unidades perdidas</strong></p>
           </div>
           {losses.length > 0 && (
@@ -164,7 +168,10 @@ export default function Dashboard() {
           )}
         </div>
         {losses.length === 0 ? (
-          <div className="py-10 text-center text-gray-400 text-sm">✅ Nenhuma perda por vencimento registrada.</div>
+          <div className="py-10 flex items-center justify-center text-gray-400 text-sm gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+            <span>Nenhuma perda por vencimento registrada.</span>
+          </div>
         ) : (
           <table className="w-full text-sm text-left">
             <thead className="bg-gray-50 text-xs uppercase text-gray-500 tracking-wider">
