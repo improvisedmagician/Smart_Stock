@@ -5,6 +5,8 @@ import { ProtectedRoute } from './components/ProtectedRoute';
 import { MainLayout } from './components/Layout/MainLayout';
 
 import Login from './pages/Login';
+import IdpLogin from './pages/IdpLogin';
+import OAuthCallback from './pages/OAuthCallback';
 import Dashboard from './pages/Dashboard';
 import Products from './pages/Products';
 import Suppliers from './pages/Suppliers';
@@ -27,6 +29,8 @@ function App() {
       <AuthProvider>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/sso/idp-login" element={<IdpLogin />} />
+          <Route path="/oauth/callback" element={<OAuthCallback />} />
           <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
             <Route index element={<IndexRedirect />} />
             <Route path="dashboard" element={<ProtectedRoute requireGerente><Dashboard /></ProtectedRoute>} />

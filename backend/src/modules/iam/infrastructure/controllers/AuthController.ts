@@ -53,12 +53,25 @@ export class AuthController {
     }
   }
 
+  async oauthAuthorize(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!this.oauthLoginUseCase) {
+        return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
+      }
+      const result = await this.oauthLoginUseCase.authorize(req.body);
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async oauthLogin(req: Request, res: Response, next: NextFunction) {
     try {
       if (!this.oauthLoginUseCase) {
         return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
       }
-      const result = await this.oauthLoginUseCase.execute(req.body);
+      const { code } = req.body;
+      const result = await this.oauthLoginUseCase.exchangeCode(code);
       res.json(result);
     } catch (error) {
       next(error);

@@ -20,7 +20,7 @@ api.interceptors.response.use(
     return response;
   },
   (error) => {
-    if (error.response?.status === 401 && window.location.pathname !== '/login') {
+    if (error.response?.status === 401 && window.location.pathname !== '/login' && !window.location.pathname.startsWith('/sso') && !window.location.pathname.startsWith('/oauth')) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/login';
@@ -33,6 +33,8 @@ export const auditApi = { list: () => api.get('/audit') };
 export const authApi = {
   login: (data: any) => api.post('/auth/login', data),
   oauthLogin: (data: any) => api.post('/auth/oauth', data),
+  oauthAuthorize: (data: any) => api.post('/auth/oauth/authorize', data),
+  oauthCallback: (data: any) => api.post('/auth/oauth/callback', data),
   getOAuthProviders: () => api.get('/auth/oauth/providers'),
   getProfile: () => api.get('/auth/profile'),
   register: (data: any) => api.post('/auth/register', data),

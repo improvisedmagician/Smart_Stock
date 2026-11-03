@@ -27,6 +27,7 @@ router.post('/register', (req, res, next) => {
   return authController.register(req, res, next);
 });
 router.get('/oauth/providers', (req, res) => authController.getOAuthProviders(req, res));
+router.post('/oauth/authorize', (req, res, next) => authController.oauthAuthorize(req, res, next));
 router.post('/oauth', (req, res, next) => authController.oauthLogin(req, res, next));
 router.post('/oauth/callback', (req, res, next) => authController.oauthLogin(req, res, next));
 
