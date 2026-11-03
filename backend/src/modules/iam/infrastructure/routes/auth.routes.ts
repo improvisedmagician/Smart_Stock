@@ -22,7 +22,10 @@ const authController = new AuthController(
 
 // Public Auth (Credentials & OAuth2/OpenID Connect)
 router.post('/login', (req, res, next) => authController.login(req, res, next));
-router.post('/register', (req, res, next) => authController.register(req, res, next));
+router.post('/register', (req, res, next) => {
+  req.body.role = 'OPERADOR';
+  return authController.register(req, res, next);
+});
 router.get('/oauth/providers', (req, res) => authController.getOAuthProviders(req, res));
 router.post('/oauth', (req, res, next) => authController.oauthLogin(req, res, next));
 router.post('/oauth/callback', (req, res, next) => authController.oauthLogin(req, res, next));

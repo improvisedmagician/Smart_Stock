@@ -26,12 +26,17 @@ export default function Login() {
   const navigate = useNavigate();
 
   const handleOAuthLogin = async (ssoEmail: string, ssoName?: string) => {
+    const cleanEmail = ssoEmail.trim().toLowerCase();
+    if (!cleanEmail.endsWith('@smartstock.com')) {
+      toast.error('Acesso negado: apenas contas corporativas @smartstock.com são autorizadas via SSO.');
+      return;
+    }
     setLoading(true);
     try {
       const res = await authApi.oauthLogin({
         provider: 'google',
-        email: ssoEmail.trim().toLowerCase(),
-        name: ssoName || ssoEmail.split('@')[0]
+        email: cleanEmail,
+        name: ssoName || cleanEmail.split('@')[0]
       });
       login(res.data.token, res.data.user);
       toast.success(`Autenticado via SSO Corporativo (${res.data.user.email})!`);

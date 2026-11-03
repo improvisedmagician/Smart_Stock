@@ -14,6 +14,8 @@ export interface OAuthLoginDTO {
 }
 
 export class OAuthLoginUseCase {
+  private readonly ALLOWED_DOMAIN = '@smartstock.com';
+
   constructor(private userRepository: UserRepositoryPort) {}
 
   async execute(dto: OAuthLoginDTO): Promise<{ token: string; user: any; provider: string }> {
@@ -22,24 +24,26 @@ export class OAuthLoginUseCase {
     }
 
     const email = dto.email.trim().toLowerCase();
-    let user = await this.userRepository.findByEmail(email);
 
+    // 1. Validação estrita de Domínio Corporativo
+    if (!email.endsWith(this.ALLOWED_DOMAIN)) {
+      throw new AppError(
+        `Acesso negado: apenas contas corporativas do domínio ${this.ALLOWED_DOMAIN} são autorizadas via SSO.`,
+        403
+      );
+    }
+
+    // 2. Validação de Usuário Previamente Cadastrado no Sistema
+    const user = await this.userRepository.findByEmail(email);
     if (!user) {
-      const defaultPasswordHash = await bcrypt.hash(uuidv4(), 10);
-      user = await this.userRepository.save({
-        id: uuidv4(),
-        name: dto.name || email.split('@')[0],
-        email,
-        passwordHash: defaultPasswordHash,
-        role: 'OPERADOR',
-        active: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+      throw new AppError(
+        'Conta corporativa não cadastrada no Smart Stock. Solicite o acesso ao Gerente do armazém.',
+        403
+      );
     }
 
     if (!user.active) {
-      throw new AppError('Usuário desativado pelo administrador', 403);
+      throw new AppError('Usuário corporativo desativado pelo administrador', 403);
     }
 
     const token = jwt.sign(
