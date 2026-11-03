@@ -1,4 +1,4 @@
-﻿import { Pool } from "pg";
+import { Pool } from "pg";
 import { SupplierRepositoryPort } from "../../domain/ports/SupplierRepository.port";
 import { Supplier } from "../../domain/entities/Supplier";
 
@@ -15,9 +15,10 @@ export class PostgresSupplierRepository implements SupplierRepositoryPort {
     return { data: dataRes.rows.map(this.map), total: parseInt(countRes.rows[0].count, 10) };
   }
   async save(supplier: Supplier): Promise<Supplier> {
+    const cleanCnpj = supplier.cnpj ? supplier.cnpj.replace(/\D/g, '').slice(0, 14) : supplier.cnpj;
     const result = await this.pool.query(
       "INSERT INTO Fornecedor (id_fornecedor, cnpj, razao_social, lead_time_dias) VALUES ($1, $2, $3, $4) ON CONFLICT (id_fornecedor) DO UPDATE SET razao_social = EXCLUDED.razao_social, lead_time_dias = EXCLUDED.lead_time_dias RETURNING *",
-      [supplier.id, supplier.cnpj, supplier.companyName, supplier.leadTimeDays]
+      [supplier.id, cleanCnpj, supplier.companyName, supplier.leadTimeDays]
     );
     return this.map(result.rows[0]);
   }
