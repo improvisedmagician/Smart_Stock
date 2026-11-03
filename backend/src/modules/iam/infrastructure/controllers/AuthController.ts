@@ -70,8 +70,25 @@ export class AuthController {
       if (!this.oauthLoginUseCase) {
         return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
       }
-      const { code } = req.body;
-      const result = await this.oauthLoginUseCase.exchangeCode(code);
+      const { code, provider } = req.body;
+      const result = await this.oauthLoginUseCase.execute({
+        code,
+        provider: provider || 'openid-connect',
+        email: ''
+      });
+      res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getGoogleAuthUrl(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!this.oauthLoginUseCase) {
+        return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
+      }
+      const state = (req.query.state as string) || 'google';
+      const result = this.oauthLoginUseCase.getGoogleAuthUrl(state);
       res.json(result);
     } catch (error) {
       next(error);

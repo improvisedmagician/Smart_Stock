@@ -140,10 +140,153 @@ export class OAuthLoginUseCase {
     };
   }
 
-  async execute(dto: OAuthLoginDTO): Promise<{ token: string; user: any; provider: string }> {
-    if (dto.code) {
-      return this.exchangeCode(dto.code);
+  /**
+   * Obtém a URL oficial do Google OAuth 2.0 (OpenID Connect)
+   */
+  getGoogleAuthUrl(state = 'google'): { configured: boolean; url?: string; message?: string } {
+    if (!env.GOOGLE_CLIENT_ID) {
+      return {
+        configured: false,
+        message: 'Google OAuth 2.0 não configurado no servidor. Defina GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET no arquivo .env do backend.'
+      };
     }
-    throw new AppError('Fluxo OAuth2/OIDC requer troca de Authorization Code. Utilize o endpoint de autorização.', 400);
+
+    const redirectUri = env.GOOGLE_REDIRECT_URI || 'http://localhost:5173/oauth/callback';
+    const params = new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid email profile',
+      access_type: 'offline',
+      prompt: 'select_account',
+      state: state
+    });
+
+    return {
+      configured: true,
+      url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
+    };
+  }
+
+  /**
+   * Troca o Authorization Code do Google pelo token e dados do usuário (IdP Real)
+   */
+  async exchangeGoogleCode(code: string): Promise<{ token: string; user: any; provider: string }> {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+      throw new AppError('Google OAuth 2.0 não está configurado no servidor (.env incompleto)', 500);
+    }
+
+    const redirectUri = env.GOOGLE_REDIRECT_URI || 'http://localhost:5173/oauth/callback';
+
+    // 1. Troca do código de autorização pelo Access Token junto ao Google
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: env.GOOGLE_CLIENT_ID,
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code'
+      })
+    });
+
+    if (!tokenRes.ok) {
+      const errJson = await tokenRes.json().catch(() => ({}));
+      const msg = errJson.error_description || errJson.error || 'Falha ao autenticar código com o servidor Google';
+      throw new AppError(`Google OAuth: ${msg}`, 401);
+    }
+
+    const tokenData = (await tokenRes.json()) as any;
+
+    // 2. Consulta ao UserInfo Endpoint da Google
+    const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` }
+    });
+
+    if (!userRes.ok) {
+      throw new AppError('Não foi possível obter os dados do perfil do usuário na Google', 401);
+    }
+
+    const googleProfile = (await userRes.json()) as {
+      sub: string;
+      email: string;
+      name?: string;
+      picture?: string;
+      email_verified?: boolean;
+    };
+
+    if (!googleProfile.email) {
+      throw new AppError('A conta Google não forneceu um endereço de e-mail válido', 400);
+    }
+
+    const email = googleProfile.email.trim().toLowerCase();
+    let user = await this.userRepository.findByEmail(email);
+
+    // 3. Sincronização / Provisionamento Just-In-Time (JIT)
+    if (!user) {
+      const isManager = email.startsWith('admin') || email.includes('gerente');
+      const role = isManager ? 'GERENTE' : 'OPERADOR';
+
+      user = await this.userRepository.save({
+        id: uuidv4(),
+        name: googleProfile.name || email.split('@')[0],
+        email: email,
+        passwordHash: 'OAUTH_GOOGLE',
+        role: role,
+        active: true,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+    } else if (!user.active) {
+      throw new AppError('Usuário desativado no Smart Stock. Contate o administrador.', 403);
+    }
+
+    // 4. Emissão do JWT de sessão da aplicação
+    const token = jwt.sign(
+      {
+        userId: user.id,
+        email: user.email,
+        role: user.role,
+        name: user.name,
+        authProvider: 'google',
+        picture: googleProfile.picture
+      },
+      env.JWT_SECRET,
+      { expiresIn: '1d' }
+    );
+
+    return {
+      token,
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        name: user.name,
+        picture: googleProfile.picture
+      },
+      provider: 'google'
+    };
+  }
+
+  async execute(dto: OAuthLoginDTO): Promise<{ token: string; user: any; provider: string }> {
+    if (!dto.code) {
+      throw new AppError('Fluxo OAuth2/OIDC requer troca de Authorization Code. Utilize o endpoint de autorização.', 400);
+    }
+
+    if (dto.provider === 'google' || !dto.code.startsWith('auth_code_')) {
+      // Se explicitamente solicitado google ou se o formato do código não for o interno (auth_code_...)
+      if (dto.provider === 'google') {
+        return this.exchangeGoogleCode(dto.code);
+      }
+      // Se não for auth_code_, tenta validar se é um código Google ou interno
+      try {
+        return await this.exchangeCode(dto.code);
+      } catch {
+        return await this.exchangeGoogleCode(dto.code);
+      }
+    }
+
+    return this.exchangeCode(dto.code);
   }
 }

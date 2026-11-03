@@ -11,8 +11,12 @@ export default function OAuthCallback() {
   const { login } = useAuth();
 
   const code = searchParams.get('code');
+  const state = searchParams.get('state');
+  const isGoogle = state === 'google';
 
-  const [statusText, setStatusText] = useState('Autenticando sessão corporativa...');
+  const [statusText, setStatusText] = useState(
+    isGoogle ? 'Validando autenticação junto ao Google Identity...' : 'Autenticando sessão corporativa...'
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const executedRef = useRef(false);
 
@@ -27,12 +31,17 @@ export default function OAuthCallback() {
 
     const exchangeCode = async () => {
       try {
-        setStatusText('Validando credenciais com o Provedor de Identidade...');
-        const res = await authApi.oauthCallback({ code, provider: 'openid-connect' });
+        setStatusText(
+          isGoogle
+            ? 'Trocando código de autorização com os servidores Google...'
+            : 'Validando credenciais com o Provedor de Identidade...'
+        );
+        const provider = isGoogle ? 'google' : 'openid-connect';
+        const res = await authApi.oauthCallback({ code, provider });
 
         const { token, user } = res.data;
         login(token, user);
-        toast.success(`Acesso concedido via SSO! Bem-vindo(a), ${user.name}!`);
+        toast.success(`Acesso concedido via ${res.data.provider === 'google' ? 'Google' : 'SSO'}! Bem-vindo(a), ${user.name}!`);
 
         const targetRoute = user.role === 'GERENTE' ? '/dashboard' : '/batches';
         navigate(targetRoute, { replace: true });
@@ -44,7 +53,7 @@ export default function OAuthCallback() {
     };
 
     exchangeCode();
-  }, [code, login, navigate]);
+  }, [code, isGoogle, login, navigate]);
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4">

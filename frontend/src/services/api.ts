@@ -35,6 +35,7 @@ export const authApi = {
   oauthLogin: (data: any) => api.post('/auth/oauth', data),
   oauthAuthorize: (data: any) => api.post('/auth/oauth/authorize', data),
   oauthCallback: (data: any) => api.post('/auth/oauth/callback', data),
+  getGoogleAuthUrl: (state?: string) => api.get('/auth/oauth/google/url', { params: { state } }),
   getOAuthProviders: () => api.get('/auth/oauth/providers'),
   getProfile: () => api.get('/auth/profile'),
   register: (data: any) => api.post('/auth/register', data),
