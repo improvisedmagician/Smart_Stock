@@ -1,23 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Warehouse, Loader2, ShieldCheck, UserCheck, UserPlus, LogIn } from 'lucide-react';
+import { Warehouse, Loader2, ShieldCheck, UserCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { authApi } from '../services/api';
 
 export default function Login() {
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
-  
-  // Login fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  
-  // Register fields
-  const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regRole, setRegRole] = useState<'OPERADOR' | 'GERENTE'>('OPERADOR');
-
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -44,35 +34,9 @@ export default function Login() {
     }
   };
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    try {
-      await authApi.register({
-        name: regName,
-        email: regEmail,
-        password: regPassword,
-        role: regRole
-      });
-      toast.success('Usuário cadastrado com sucesso! Realizando login...');
-      
-      // Auto login logo após cadastro
-      const res = await authApi.login({ email: regEmail, password: regPassword });
-      login(res.data.token, res.data.user);
-      const targetRoute = res.data.user.role === 'GERENTE' ? '/dashboard' : '/batches';
-      navigate(targetRoute);
-    } catch (error: any) {
-      const msg = error.response?.data?.error || error.response?.data?.message || 'Erro ao cadastrar usuário.';
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const fillCredentials = (userEmail: string, userPass: string) => {
     setEmail(userEmail);
     setPassword(userPass);
-    setIsRegisterMode(false);
     toast.success(`Credenciais de ${userEmail.startsWith('admin') ? 'Gerente' : 'Operador'} preenchidas!`);
   };
 
@@ -87,129 +51,44 @@ export default function Login() {
           </div>
           <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Smart Stock WMS</h1>
           <p className="text-sm text-gray-500 mt-1">
-            {isRegisterMode ? 'Crie uma nova conta de acesso' : 'Autenticação e Controle de Acesso'}
+            Autenticação e Controle de Acesso Corporativo
           </p>
         </div>
 
-        {/* Abas Alternar entre Login e Cadastro */}
-        <div className="flex rounded-lg bg-gray-100 p-1 mb-6">
-          <button
-            type="button"
-            onClick={() => setIsRegisterMode(false)}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              !isRegisterMode ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-            }`}
+        {/* Formulário de Login */}
+        <form onSubmit={handleLoginSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">E-mail Corporativo</label>
+            <input 
+              type="email" 
+              required 
+              value={email} 
+              onChange={e => setEmail(e.target.value)} 
+              className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none" 
+              placeholder="seu.email@smartstock.com" 
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-700 mb-1">Senha</label>
+            <input 
+              type="password" 
+              required 
+              value={password} 
+              onChange={e => setPassword(e.target.value)} 
+              className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none" 
+              placeholder="••••••••" 
+            />
+          </div>
+
+          <button 
+            type="submit" 
+            disabled={loading} 
+            className="w-full flex items-center justify-center py-2.5 px-4 rounded-lg shadow text-sm font-semibold text-white bg-primary hover:bg-blue-700 focus:outline-none transition-all disabled:opacity-60"
           >
-            <LogIn className="w-3.5 h-3.5" />
-            Entrar
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Entrar no Sistema'}
           </button>
-          <button
-            type="button"
-            onClick={() => setIsRegisterMode(true)}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-semibold rounded-md transition-all ${
-              isRegisterMode ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            <UserPlus className="w-3.5 h-3.5" />
-            Criar Conta
-          </button>
-        </div>
-
-        {!isRegisterMode ? (
-          /* Formulário de Login */
-          <form onSubmit={handleLoginSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">E-mail Corporativo</label>
-              <input 
-                type="email" 
-                required 
-                value={email} 
-                onChange={e => setEmail(e.target.value)} 
-                className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none" 
-                placeholder="seu.email@smartstock.com" 
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Senha</label>
-              <input 
-                type="password" 
-                required 
-                value={password} 
-                onChange={e => setPassword(e.target.value)} 
-                className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none" 
-                placeholder="••••••••" 
-              />
-            </div>
-
-            <button 
-              type="submit" 
-              disabled={loading} 
-              className="w-full flex items-center justify-center py-2.5 px-4 rounded-lg shadow text-sm font-semibold text-white bg-primary hover:bg-blue-700 focus:outline-none transition-all disabled:opacity-60"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Entrar no Sistema'}
-            </button>
-          </form>
-        ) : (
-          /* Formulário de Cadastro */
-          <form onSubmit={handleRegisterSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Nome Completo</label>
-              <input 
-                type="text" 
-                required 
-                value={regName} 
-                onChange={e => setRegName(e.target.value)} 
-                className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none" 
-                placeholder="Ex: Carlos Silva" 
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">E-mail</label>
-              <input 
-                type="email" 
-                required 
-                value={regEmail} 
-                onChange={e => setRegEmail(e.target.value)} 
-                className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none" 
-                placeholder="carlos@smartstock.com" 
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Senha</label>
-              <input 
-                type="password" 
-                required 
-                value={regPassword} 
-                onChange={e => setRegPassword(e.target.value)} 
-                className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none" 
-                placeholder="••••••••" 
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-gray-700 mb-1">Perfil de Acesso (RBAC)</label>
-              <select 
-                value={regRole} 
-                onChange={e => setRegRole(e.target.value as any)}
-                className="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none bg-white"
-              >
-                <option value="OPERADOR">Operador Logístico (Inventário, Entrada, Saída)</option>
-                <option value="GERENTE">Gerente de Suprimentos (Acesso Total + Dashboard + Compras)</option>
-              </select>
-            </div>
-
-            <button 
-              type="submit" 
-              disabled={loading} 
-              className="w-full flex items-center justify-center py-2.5 px-4 rounded-lg shadow text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 focus:outline-none transition-all disabled:opacity-60"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Cadastrar e Entrar'}
-            </button>
-          </form>
-        )}
+        </form>
 
         {/* Separador */}
         <div className="relative my-5">
