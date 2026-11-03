@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Warehouse, Loader2, ShieldCheck, UserCheck, Building2, Info, X } from 'lucide-react';
+import { Warehouse, Loader2, ShieldCheck, UserCheck, Info, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { authApi } from '../services/api';
 
@@ -28,11 +28,6 @@ export default function Login() {
     } finally {
       setGoogleLoading(false);
     }
-  };
-
-  const handleSsoRedirect = () => {
-    const state = Math.random().toString(36).substring(2, 15);
-    navigate(`/sso/idp-login?client_id=smartstock-wms&redirect_uri=/oauth/callback&response_type=code&scope=openid%20profile%20email&state=${state}`);
   };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
@@ -176,18 +171,7 @@ export default function Login() {
                 <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
               </svg>
             )}
-            <span>Entrar com Google (IdP Real)</span>
-          </button>
-
-          {/* Botão IdP Interno / Simulado */}
-          <button
-            type="button"
-            disabled={loading || googleLoading}
-            onClick={handleSsoRedirect}
-            className="w-full flex items-center justify-center gap-2 py-2 px-3 border border-dashed border-slate-300 rounded-lg text-xs font-medium text-slate-600 bg-slate-50 hover:bg-slate-100 transition-colors cursor-pointer"
-          >
-            <Building2 className="w-3.5 h-3.5 text-slate-500" />
-            <span>Portal de Identidade Interno (IdP Simulado)</span>
+            <span>Entrar com Google (IdP Corporativo em Nuvem)</span>
           </button>
         </div>
 
@@ -200,7 +184,7 @@ export default function Login() {
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2 text-slate-900 font-bold text-base">
                 <Info className="w-5 h-5 text-blue-600" />
-                Conectar ao Google Workspace (IdP Real)
+                Conectar ao Google Workspace (IdP em Nuvem)
               </div>
               <button
                 type="button"
@@ -212,7 +196,7 @@ export default function Login() {
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              O fluxo de autenticação real com a Google (OAuth 2.0 / OpenID Connect) está <strong>100% implementado no backend</strong>. Para ativá-lo com suas credenciais reais de produção, siga estes 3 passos:
+              O fluxo de autenticação em nuvem com a Google (OAuth 2.0 / OpenID Connect) está <strong>100% implementado no backend</strong>. Para ativá-lo com suas credenciais de produção no Google Cloud, siga estes 3 passos:
             </p>
 
             <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs text-slate-700 space-y-2">
@@ -222,14 +206,14 @@ export default function Login() {
               </div>
               <div className="flex items-start gap-2">
                 <span className="font-bold text-blue-600">2.</span>
-                <span>Em <em>APIs e Serviços &gt; Credenciais</em>, crie um <strong>ID do cliente OAuth (Aplicativo da Web)</strong> e defina o URI de redirecionamento:</span>
+                <span>Em <em>APIs e Serviços &gt; Credenciais</em>, crie um <strong>ID do cliente OAuth (Aplicativo da Web)</strong> e registre o URI de redirecionamento:</span>
               </div>
               <div className="ml-5 bg-white p-2 rounded border border-slate-300 font-mono text-[11px] text-slate-800 break-all select-all">
-                http://localhost:5173/oauth/callback
+                {window.location.origin}/oauth/callback
               </div>
               <div className="flex items-start gap-2">
                 <span className="font-bold text-blue-600">3.</span>
-                <span>Copie as chaves e cole no arquivo <code className="bg-white px-1 py-0.5 rounded border border-slate-200 font-mono text-[11px]">backend/.env</code>:</span>
+                <span>Insira as chaves nas variáveis de ambiente em nuvem (<code className="bg-white px-1 py-0.5 rounded border border-slate-200 font-mono text-[11px]">.env</code>):</span>
               </div>
               <div className="ml-5 bg-slate-900 text-slate-100 p-2.5 rounded-lg font-mono text-[10px] space-y-0.5">
                 <div>GOOGLE_CLIENT_ID=seu-client-id.apps.googleusercontent.com</div>
