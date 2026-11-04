@@ -4,7 +4,9 @@ import { RegisterUseCase } from '../../application/usecases/RegisterUseCase';
 import { GetProfileUseCase } from '../../application/usecases/GetProfileUseCase';
 import { ListUsersUseCase } from '../../application/usecases/ListUsersUseCase';
 import { OAuthLoginUseCase } from '../../application/usecases/OAuthLoginUseCase';
+import { UserRepositoryPort } from '../../domain/ports/UserRepository.port';
 import { AuthRequest } from '../../../../shared/middleware/auth.middleware';
+import { logAudit } from '../../../../shared/middleware/audit.middleware';
 
 export class AuthController {
   constructor(
@@ -12,7 +14,8 @@ export class AuthController {
     private registerUseCase: RegisterUseCase,
     private getProfileUseCase: GetProfileUseCase,
     private listUsersUseCase: ListUsersUseCase,
-    private oauthLoginUseCase?: OAuthLoginUseCase
+    private oauthLoginUseCase?: OAuthLoginUseCase,
+    private userRepository?: UserRepositoryPort
   ) {}
 
   async login(req: Request, res: Response, next: NextFunction) {
@@ -103,5 +106,61 @@ export class AuthController {
         { id: 'github', name: 'GitHub Enterprise', type: 'OAuth2', authUrl: '/api/auth/oauth/github' }
       ]
     });
+  }
+
+  async approveUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!this.userRepository) {
+        return res.status(500).json({ error: 'Repositório de usuários não injetado' });
+      }
+      const { id } = req.params;
+      const { role } = req.body;
+      if (!role || !['OPERADOR', 'GERENTE'].includes(role)) {
+        return res.status(400).json({ error: 'Perfil inválido. Escolha OPERADOR ou GERENTE.' });
+      }
+
+      const updatedUser = await this.userRepository.approveUser(id, role);
+
+      const authReq = req as any;
+      if (authReq.user) {
+        await logAudit({
+          userId: authReq.user.userId,
+          userName: authReq.user.name || 'Gerente',
+          action: 'APPROVE_USER',
+          entityType: 'USER',
+          entityId: id,
+          newValue: { role, active: true }
+        });
+      }
+
+      res.json({ message: 'Usuário aprovado com sucesso!', user: updatedUser });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteUser(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!this.userRepository) {
+        return res.status(500).json({ error: 'Repositório de usuários não injetado' });
+      }
+      const { id } = req.params;
+      await this.userRepository.delete(id);
+
+      const authReq = req as any;
+      if (authReq.user) {
+        await logAudit({
+          userId: authReq.user.userId,
+          userName: authReq.user.name || 'Gerente',
+          action: 'REJECT_USER',
+          entityType: 'USER',
+          entityId: id
+        });
+      }
+
+      res.json({ message: 'Usuário/solicitação removida com sucesso!' });
+    } catch (error) {
+      next(error);
+    }
   }
 }

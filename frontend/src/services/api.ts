@@ -40,6 +40,8 @@ export const authApi = {
   getProfile: () => api.get('/auth/profile'),
   register: (data: any) => api.post('/auth/register', data),
   listUsers: () => api.get('/auth/users'),
+  approveUser: (id: string, role: string) => api.patch(`/users/${id}/approve`, { role }),
+  deleteUser: (id: string) => api.delete(`/users/${id}`),
 };
 
 export const reportsApi = {

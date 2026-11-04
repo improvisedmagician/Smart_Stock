@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Loader2, ShieldCheck, AlertCircle, ArrowLeft } from 'lucide-react';
+import { Loader2, ShieldCheck, AlertCircle, ArrowLeft, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../contexts/AuthContext';
 import { authApi } from '../services/api';
@@ -18,6 +18,7 @@ export default function OAuthCallback() {
     isGoogle ? 'Validando autenticação junto ao Google Identity...' : 'Autenticando sessão corporativa...'
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingInfo, setPendingInfo] = useState<{ email?: string; name?: string; message?: string } | null>(null);
   const executedRef = useRef(false);
 
   useEffect(() => {
@@ -38,6 +39,16 @@ export default function OAuthCallback() {
         );
         const provider = isGoogle ? 'google' : 'openid-connect';
         const res = await authApi.oauthCallback({ code, provider });
+
+        // Caso a conta esteja pendente de aprovação prévia pelo Administrador
+        if (res.data.pendingApproval) {
+          setPendingInfo({
+            email: res.data.email,
+            name: res.data.name,
+            message: res.data.message
+          });
+          return;
+        }
 
         const { token, user } = res.data;
         login(token, user);
@@ -70,9 +81,50 @@ export default function OAuthCallback() {
             </p>
             <button
               onClick={() => navigate('/login')}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800 text-white text-xs font-semibold rounded-lg hover:bg-slate-700 transition-colors shadow-sm"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-slate-800 text-white text-xs font-semibold rounded-lg hover:bg-slate-700 transition-colors shadow-sm cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" /> Voltar ao Login
+            </button>
+          </div>
+        ) : pendingInfo ? (
+          <div className="space-y-5 text-center">
+            <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto border border-amber-200 shadow-sm">
+              <Clock className="w-8 h-8" />
+            </div>
+            <div>
+              <span className="inline-block px-2.5 py-1 text-[11px] font-bold text-amber-800 bg-amber-100 rounded-full uppercase tracking-wider mb-2">
+                Aguardando Aprovação
+              </span>
+              <h2 className="text-lg font-bold text-slate-900">Solicitação em Análise</h2>
+              <p className="text-xs text-slate-600 mt-2 leading-relaxed">
+                {pendingInfo.message || 'Sua solicitação de acesso foi registrada com sucesso!'}
+              </p>
+            </div>
+
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-left space-y-1.5 text-xs text-slate-700">
+              <div className="flex justify-between">
+                <span className="text-slate-400 font-medium">Nome:</span>
+                <span className="font-semibold text-slate-800">{pendingInfo.name || 'Usuário Google'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400 font-medium">E-mail:</span>
+                <span className="font-mono text-slate-800 truncate">{pendingInfo.email}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400 font-medium">Status:</span>
+                <span className="text-amber-700 font-semibold">Pendente de Liberação</span>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-400">
+              O Administrador do armazém definirá se seu perfil será de <strong>Operador</strong> ou <strong>Gerente</strong>.
+            </p>
+
+            <button
+              onClick={() => navigate('/login')}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-900 text-white text-xs font-semibold rounded-lg hover:bg-slate-800 transition-colors shadow-sm cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" /> Voltar à Tela de Login
             </button>
           </div>
         ) : (

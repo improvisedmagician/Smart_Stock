@@ -13,6 +13,16 @@ export interface OAuthLoginDTO {
   token?: string;
 }
 
+export interface OAuthAuthResponse {
+  token?: string;
+  user?: any;
+  provider: string;
+  pendingApproval?: boolean;
+  email?: string;
+  name?: string;
+  message?: string;
+}
+
 interface AuthCodeRecord {
   userId: string;
   email: string;
@@ -171,7 +181,7 @@ export class OAuthLoginUseCase {
   /**
    * Troca o Authorization Code do Google pelo token e dados do usuário (IdP Real)
    */
-  async exchangeGoogleCode(code: string): Promise<{ token: string; user: any; provider: string }> {
+  async exchangeGoogleCode(code: string): Promise<OAuthAuthResponse> {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
       throw new AppError('Google OAuth 2.0 não está configurado no servidor (.env incompleto)', 500);
     }
@@ -223,10 +233,12 @@ export class OAuthLoginUseCase {
     const email = googleProfile.email.trim().toLowerCase();
     let user = await this.userRepository.findByEmail(email);
 
-    // 3. Sincronização / Provisionamento Just-In-Time (JIT)
+    // 3. Verificação de Primeiro Acesso / Aprovação Prévia pelo Administrador
     if (!user) {
-      const isManager = email.startsWith('admin') || email.includes('gerente');
-      const role = isManager ? 'GERENTE' : 'OPERADOR';
+      // Se for a conta do administrador padrão do sistema, aprova imediatamente
+      const isSystemAdmin = email === 'admin@smartstock.com';
+      const role = isSystemAdmin ? 'GERENTE' : 'PENDENTE';
+      const active = isSystemAdmin ? true : false;
 
       user = await this.userRepository.save({
         id: uuidv4(),
@@ -234,15 +246,31 @@ export class OAuthLoginUseCase {
         email: email,
         passwordHash: 'OAUTH_GOOGLE',
         role: role,
-        active: true,
+        active: active,
         createdAt: new Date(),
         updatedAt: new Date()
       });
-    } else if (!user.active) {
-      throw new AppError('Usuário desativado no Smart Stock. Contate o administrador.', 403);
+
+      if (!active || role === 'PENDENTE') {
+        return {
+          pendingApproval: true,
+          email: user.email,
+          name: user.name,
+          message: 'Sua solicitação de acesso foi registrada com sucesso! Aguarde a aprovação do Administrador do armazém, que irá definir o seu nível de acesso.',
+          provider: 'google'
+        };
+      }
+    } else if (!user.active || user.role === 'PENDENTE') {
+      return {
+        pendingApproval: true,
+        email: user.email,
+        name: user.name,
+        message: 'Sua conta Google está cadastrada e aguardando liberação e definição de nível de acesso pelo Administrador.',
+        provider: 'google'
+      };
     }
 
-    // 4. Emissão do JWT de sessão da aplicação
+    // 4. Emissão do JWT de sessão da aplicação (usuário aprovado e ativo)
     const token = jwt.sign(
       {
         userId: user.id,
@@ -265,11 +293,12 @@ export class OAuthLoginUseCase {
         name: user.name,
         picture: googleProfile.picture
       },
-      provider: 'google'
+      provider: 'google',
+      pendingApproval: false
     };
   }
 
-  async execute(dto: OAuthLoginDTO): Promise<{ token: string; user: any; provider: string }> {
+  async execute(dto: OAuthLoginDTO): Promise<any> {
     if (!dto.code) {
       throw new AppError('Fluxo OAuth2/OIDC requer troca de Authorization Code. Utilize o endpoint de autorização.', 400);
     }

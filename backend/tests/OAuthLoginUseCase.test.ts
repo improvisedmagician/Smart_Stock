@@ -12,7 +12,9 @@ describe('OAuthLoginUseCase', () => {
       findByEmail: jest.fn(),
       findById: jest.fn(),
       findAll: jest.fn(),
-      save: jest.fn()
+      save: jest.fn(),
+      approveUser: jest.fn(),
+      delete: jest.fn()
     };
     useCase = new OAuthLoginUseCase(mockUserRepo);
   });

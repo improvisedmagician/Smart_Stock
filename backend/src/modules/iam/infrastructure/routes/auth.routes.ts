@@ -17,7 +17,8 @@ const authController = new AuthController(
   new RegisterUseCase(userRepository),
   new GetProfileUseCase(userRepository),
   new ListUsersUseCase(userRepository),
-  new OAuthLoginUseCase(userRepository)
+  new OAuthLoginUseCase(userRepository),
+  userRepository
 );
 
 // Public Auth (Credentials & OAuth2/OpenID Connect)
@@ -33,9 +34,13 @@ router.get('/profile', authMiddleware, (req, res, next) => authController.profil
 
 // User Management (accessible via /api/auth/users or /api/users)
 router.get('/users', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.list(req, res, next));
+router.patch('/users/:id/approve', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.approveUser(req, res, next));
+router.delete('/users/:id', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.deleteUser(req, res, next));
 
 // Direct aliases for /api/users root mounting
 router.get('/', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.list(req, res, next));
 router.post('/', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.register(req, res, next));
+router.patch('/:id/approve', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.approveUser(req, res, next));
+router.delete('/:id', authMiddleware, requireRole('GERENTE'), (req, res, next) => authController.deleteUser(req, res, next));
 
 export default router;
