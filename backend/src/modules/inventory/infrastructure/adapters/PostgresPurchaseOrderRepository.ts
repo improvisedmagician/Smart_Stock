@@ -29,6 +29,9 @@ export class PostgresPurchaseOrderRepository implements PurchaseOrderRepositoryP
     );
     return this.map(res.rows[0]);
   }
+  async delete(id: string): Promise<void> {
+    await this.pool.query("DELETE FROM Ordem_Compra WHERE id_ordem = $1", [id]);
+  }
   private map(row: any): PurchaseOrder {
     return {
       id: row.id_ordem, productId: row.sku, supplierId: row.id_fornecedor, quantity: row.quantidade_solicitada,

@@ -76,6 +76,7 @@ export const purchaseOrdersApi = {
   list: () => api.get('/purchase-orders'),
   create: (data: any) => api.post('/purchase-orders', data),
   updateStatus: (id: string, status: string) => api.patch(`/purchase-orders/${id}/status`, { status }),
+  delete: (id: string) => api.delete(`/purchase-orders/${id}`),
 };
 
 export const dashboardApi = {

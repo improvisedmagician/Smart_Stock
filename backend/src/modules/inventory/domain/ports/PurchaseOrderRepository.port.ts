@@ -5,4 +5,5 @@ export interface PurchaseOrderRepositoryPort {
   findAll(page: number, status?: string): Promise<{ data: PurchaseOrder[], total: number }>;
   save(order: PurchaseOrder): Promise<PurchaseOrder>;
   findByHash(hash: string): Promise<PurchaseOrder | null>;
+  delete(id: string): Promise<void>;
 }

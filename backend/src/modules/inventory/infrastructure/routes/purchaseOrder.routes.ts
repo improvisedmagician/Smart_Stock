@@ -13,7 +13,8 @@ const repo = new PostgresPurchaseOrderRepository(pgPool);
 const controller = new PurchaseOrderController(
   new CreatePurchaseOrderUseCase(repo),
   new ListPurchaseOrdersUseCase(repo),
-  new UpdatePurchaseOrderStatusUseCase(repo)
+  new UpdatePurchaseOrderStatusUseCase(repo),
+  repo
 );
 
 router.use(authMiddleware);
@@ -21,5 +22,6 @@ router.use(authMiddleware);
 router.get('/', (req, res, next) => controller.list(req, res, next));
 router.post('/', requireRole('GERENTE'), (req, res, next) => controller.create(req, res, next));
 router.patch('/:id/status', requireRole('GERENTE'), (req, res, next) => controller.updateStatus(req, res, next));
+router.delete('/:id', requireRole('GERENTE'), (req, res, next) => controller.delete(req, res, next));
 
 export default router;

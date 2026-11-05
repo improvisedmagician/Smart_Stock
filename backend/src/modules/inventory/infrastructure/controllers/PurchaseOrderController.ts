@@ -2,12 +2,14 @@ import { Request, Response, NextFunction } from 'express';
 import { CreatePurchaseOrderUseCase } from '../../application/usecases/orders/CreatePurchaseOrderUseCase';
 import { ListPurchaseOrdersUseCase } from '../../application/usecases/orders/ListPurchaseOrdersUseCase';
 import { UpdatePurchaseOrderStatusUseCase } from '../../application/usecases/orders/UpdatePurchaseOrderStatusUseCase';
+import { PurchaseOrderRepositoryPort } from '../../domain/ports/PurchaseOrderRepository.port';
 
 export class PurchaseOrderController {
   constructor(
     private createUseCase: CreatePurchaseOrderUseCase,
     private listUseCase: ListPurchaseOrdersUseCase,
-    private updateStatusUseCase: UpdatePurchaseOrderStatusUseCase
+    private updateStatusUseCase: UpdatePurchaseOrderStatusUseCase,
+    private repo?: PurchaseOrderRepositoryPort
   ) {}
 
   async create(req: Request, res: Response, next: NextFunction) {
@@ -33,4 +35,14 @@ export class PurchaseOrderController {
       res.json(order);
     } catch (e) { next(e); }
   }
+
+  async delete(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (this.repo) {
+        await this.repo.delete(req.params.id);
+      }
+      res.json({ message: 'Ordem de compra excluída com sucesso' });
+    } catch (e) { next(e); }
+  }
 }
+
