@@ -183,10 +183,12 @@ export default function Batches() {
                     <td className="px-4 py-3 text-sm text-gray-600">{manufactureDate ? new Date(manufactureDate).toLocaleDateString('pt-BR') : '—'}</td>
                     <td className="px-4 py-3 text-sm text-gray-600">{expiryDate ? new Date(expiryDate).toLocaleDateString('pt-BR') : '—'}</td>
                     <td className="px-4 py-3"><ExpiryBadge date={expiryDate} /></td>
-                    <td className="px-4 py-3 text-sm text-gray-600">{batch.initialQuantity ?? batch.quantidade_inicial}</td>
+                    <td className="px-4 py-3 text-sm text-gray-600">
+                      {batch.initialQuantity ?? batch.quantidade_inicial} <span className="text-xs text-gray-400 font-mono">{product?.unit ?? 'UN'}</span>
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`text-sm font-semibold ${currentQty === 0 ? 'text-red-500' : 'text-gray-900'}`}>
-                        {currentQty}
+                        {currentQty} <span className="text-xs font-normal text-gray-500 font-mono">{product?.unit ?? 'UN'}</span>
                       </span>
                     </td>
                     <td className="px-4 py-3">
