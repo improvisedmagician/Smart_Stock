@@ -4,6 +4,7 @@ import { connectPostgres } from './shared/database/postgres';
 import { connectMongoDB } from './shared/database/mongodb';
 import { rabbitMQManager } from './shared/messaging/rabbitmq';
 import { startBatchExpirationJob } from './modules/cron/BatchExpirationJob';
+import { startSupabaseKeepAliveJob } from './modules/cron/SupabaseKeepAliveJob';
 
 import { startStockMonitorWorker } from './modules/messaging/infrastructure/workers/stockMonitor.worker';
 
@@ -15,6 +16,7 @@ const bootstrap = async () => {
 
     // Start scheduled jobs
     startBatchExpirationJob();
+    startSupabaseKeepAliveJob();
 
     // Init workers here
     // await startStockMonitorWorker();

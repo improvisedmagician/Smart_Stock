@@ -1,0 +1,39 @@
+name: Supabase Keep-Alive 24/7
+
+# Este workflow executa na nuvem do GitHub a cada 2 dias para impedir que o Supabase entre
+# em modo de suspensão / pausa (dormir) por inatividade de 7 dias no plano Free.
+# Funciona 24 horas por dia, 7 dias por semana, mesmo com seu computador desligado.
+
+on:
+  schedule:
+    # Executa a cada 2 dias às 06:00 UTC (03:00 Horário de Brasília)
+    - cron: '0 6 */2 * *'
+  workflow_dispatch: # Permite disparar manualmente pelo painel do GitHub Actions a qualquer momento
+
+jobs:
+  keep-alive:
+    name: Ping Supabase PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Instalar postgresql-client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+
+      - name: Executar Consulta Keep-Alive no Supabase
+        env:
+          PGHOST: ${{ secrets.POSTGRES_HOST || 'aws-0-sa-east-1.pooler.supabase.com' }}
+          PGPORT: ${{ secrets.POSTGRES_PORT || '6543' }}
+          PGDATABASE: ${{ secrets.POSTGRES_DB || 'postgres' }}
+          PGUSER: ${{ secrets.POSTGRES_USER || 'postgres.secvimcyoqqwpkrcznwi' }}
+          PGPASSWORD: ${{ secrets.POSTGRES_PASSWORD || '7NPvzALpWy2qFJE2' }}
+        run: |
+          echo "Disparando ping de atividade no Supabase PostgreSQL..."
+          echo "Host: $PGHOST | Porta: $PGPORT | Base: $PGDATABASE"
+          
+          # Executa query SELECT 1 via psql
+          PGPASSWORD="$PGPASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -c "SELECT 1 AS keep_alive, NOW() AS timestamp_atividade;"
+          
+          echo "Ping no Supabase executado com sucesso! O contador de inatividade de 7 dias foi resetado."
