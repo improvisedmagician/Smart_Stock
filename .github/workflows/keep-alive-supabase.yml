@@ -27,9 +27,13 @@ jobs:
           PGHOST: ${{ secrets.POSTGRES_HOST || 'aws-0-sa-east-1.pooler.supabase.com' }}
           PGPORT: ${{ secrets.POSTGRES_PORT || '6543' }}
           PGDATABASE: ${{ secrets.POSTGRES_DB || 'postgres' }}
-          PGUSER: ${{ secrets.POSTGRES_USER || 'postgres.secvimcyoqqwpkrcznwi' }}
-          PGPASSWORD: ${{ secrets.POSTGRES_PASSWORD || '7NPvzALpWy2qFJE2' }}
+          PGUSER: ${{ secrets.POSTGRES_USER || 'postgres' }}
+          PGPASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
         run: |
+          if [ -z "$PGPASSWORD" ]; then
+            echo "::warning::Secret POSTGRES_PASSWORD nao configurada em Settings > Secrets and variables > Actions. Pulando execucao com seguranca."
+            exit 0
+          fi
           echo "Disparando ping de atividade no Supabase PostgreSQL..."
           echo "Host: $PGHOST | Porta: $PGPORT | Base: $PGDATABASE"
           
@@ -37,3 +41,4 @@ jobs:
           PGPASSWORD="$PGPASSWORD" psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$PGDATABASE" -c "SELECT 1 AS keep_alive, NOW() AS timestamp_atividade;"
           
           echo "Ping no Supabase executado com sucesso! O contador de inatividade de 7 dias foi resetado."
+

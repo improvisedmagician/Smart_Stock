@@ -1,12 +1,13 @@
+require('dotenv').config();
 const { Pool } = require('pg');
 
 const pool = new Pool({
-  host: process.env.POSTGRES_HOST || 'aws-0-sa-east-1.pooler.supabase.com',
-  port: parseInt(process.env.POSTGRES_PORT || '6543', 10),
+  host: process.env.POSTGRES_HOST || 'localhost',
+  port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
   database: process.env.POSTGRES_DB || 'postgres',
-  user: process.env.POSTGRES_USER || 'postgres.secvimcyoqqwpkrcznwi',
-  password: process.env.POSTGRES_PASSWORD || '7NPvzALpWy2qFJE2',
-  ssl: { rejectUnauthorized: false },
+  user: process.env.POSTGRES_USER || 'postgres',
+  password: process.env.POSTGRES_PASSWORD || '',
+  ssl: process.env.POSTGRES_SSL === 'true' ? { rejectUnauthorized: false } : false,
   connectionTimeoutMillis: 8000
 });
 
@@ -25,8 +26,8 @@ async function main() {
     console.error('STATUS: SUPABASE PAUSADO / DORMINDO');
     console.error('Detalhe:', err.message);
     console.log('\n>>> INSTRUÇÃO DE RESTAURAÇÃO: <<<');
-    console.log('1. Acesse: https://supabase.com/dashboard/project/secvimcyoqqwpkrcznwi');
-    console.log('2. Clique no botão "Restore project" (ou "Despausar").');
+    console.log('1. Acesse seu painel do Supabase: https://supabase.com/dashboard');
+    console.log('2. Clique no seu projeto e depois no botão "Restore project" (ou "Despausar").');
     console.log('3. Aguarde cerca de 1 a 2 minutos e execute este teste novamente.');
   } finally {
     await pool.end();
