@@ -10,6 +10,8 @@ export default defineConfig({
     },
   },
   server: {
+    host: true,
+    allowedHosts: true,
     proxy: {
       '/api': {
         target: process.env.DOCKER ? 'http://backend:3001' : 'http://localhost:3001',
