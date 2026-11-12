@@ -1,25 +1,26 @@
-import app from './app';
+﻿import app from './app';
 import { env } from './shared/config/env';
 import { connectPostgres } from './shared/database/postgres';
-import { connectMongoDB } from './shared/database/mongodb';
 import { rabbitMQManager } from './shared/messaging/rabbitmq';
 import { startBatchExpirationJob } from './modules/cron/BatchExpirationJob';
 import { startSupabaseKeepAliveJob } from './modules/cron/SupabaseKeepAliveJob';
-
 import { startStockMonitorWorker } from './modules/messaging/infrastructure/workers/stockMonitor.worker';
 
 const bootstrap = async () => {
   try {
     await connectPostgres();
-    // await connectMongoDB();
-    // await rabbitMQManager.connect();
 
-    // Start scheduled jobs
+    // Start scheduled background jobs
     startBatchExpirationJob();
     startSupabaseKeepAliveJob();
 
-    // Init workers here
-    // await startStockMonitorWorker();
+    // Start messaging workers with graceful fallback if broker is offline
+    try {
+      await rabbitMQManager.connect();
+      await startStockMonitorWorker();
+    } catch (mqErr) {
+      console.warn('RabbitMQ broker unavailable; running in offline messaging fallback mode.');
+    }
 
     const server = app.listen(env.PORT, () => {
       console.log(`Server running on port ${env.PORT}`);

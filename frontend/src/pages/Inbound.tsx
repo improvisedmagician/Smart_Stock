@@ -22,19 +22,34 @@ export default function Inbound() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    
     const formData = new FormData(e.target as HTMLFormElement);
     const data: any = Object.fromEntries(formData.entries());
-    data.quantity = Number(data.quantity);
-    
+    const qty = Number(data.quantity);
+
+    if (!qty || qty <= 0) {
+      toast.error('A quantidade informada deve ser maior que zero.');
+      return;
+    }
+
+    if (new Date(data.expirationDate) <= new Date(data.manufacturingDate)) {
+      toast.error('A data de validade deve ser posterior à data de fabricação.');
+      return;
+    }
+
+    setLoading(true);
     try {
-      await batchesApi.register(data);
-      toast.success(`Entrada registrada com sucesso (${data.quantity} ${unitInfo.acronym})!`);
+      await batchesApi.register({
+        ...data,
+        initialQuantity: qty,
+        quantity: qty,
+        expiryDate: data.expirationDate,
+        manufactureDate: data.manufacturingDate
+      });
+      toast.success(`Entrada registrada com sucesso (${qty} ${unitInfo.acronym})!`);
       (e.target as HTMLFormElement).reset();
       setSelectedProductId('');
-    } catch (error) {
-      toast.error('Erro ao registrar entrada');
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || 'Erro ao registrar entrada');
     } finally {
       setLoading(false);
     }

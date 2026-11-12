@@ -4,6 +4,7 @@ import { FEFOService } from '../../../domain/services/FEFOService';
 import { logAudit } from '../../../../../shared/middleware/audit.middleware';
 import { AppError } from '../../../../../shared/errors/AppError';
 import { pgPool } from '../../../../../shared/database/postgres';
+import { RabbitMQBroker } from '../../../../messaging/infrastructure/adapters/RabbitMQBroker';
 
 export class ExpeditionUseCase {
   constructor(
@@ -54,6 +55,29 @@ export class ExpeditionUseCase {
         entityId: productId,
         newValue: allocations
       });
+
+      // Disparo resiliente de evento para checagem de estoque de seguranca
+      const remainingBatches = await this.batchRepo.findByProductId(productId);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const totalRemaining = remainingBatches.reduce((acc, b) => {
+        const isAvailable = b.status !== 'VENCIDO' && b.status !== 'ESGOTADO' && new Date(b.expiryDate) >= today;
+        return isAvailable ? acc + (b.currentQuantity || 0) : acc;
+      }, 0);
+
+      if (totalRemaining <= (product.safetyStock || 0)) {
+        try {
+          const broker = new RabbitMQBroker();
+          await broker.publish('smartstock.events', 'stock.low', {
+            productId: product.id,
+            currentStock: totalRemaining,
+            safetyStock: product.safetyStock,
+            triggeredAt: new Date().toISOString()
+          });
+        } catch {
+          // Falha na publicacao nao afeta a expedicao concluida com sucesso
+        }
+      }
 
       return { allocations, totalPicked: quantity };
     } catch (err) {

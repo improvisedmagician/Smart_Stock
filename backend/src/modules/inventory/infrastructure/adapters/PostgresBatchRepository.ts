@@ -1,4 +1,4 @@
-﻿import { Pool, PoolClient } from "pg";
+import { Pool, PoolClient } from "pg";
 import { BatchRepositoryPort } from "../../domain/ports/BatchRepository.port";
 import { Batch } from "../../domain/entities/Batch";
 
@@ -23,7 +23,7 @@ export class PostgresBatchRepository implements BatchRepositoryPort {
   async findAvailableByProductWithLock(productId: string, client?: PoolClient): Promise<Batch[]> {
     const q = client ? client.query.bind(client) : this.pool.query.bind(this.pool);
     const res = await q(
-      "SELECT * FROM Lote WHERE sku = $1 AND status_fefo = 'APROVADO' AND quantidade_disponivel > 0 AND data_validade >= CURRENT_DATE ORDER BY data_validade ASC FOR UPDATE",
+      "SELECT * FROM Lote WHERE sku = $1 AND status_fefo IN ('APROVADO', 'DISPONIVEL') AND quantidade_disponivel > 0 AND data_validade >= CURRENT_DATE ORDER BY data_validade ASC FOR UPDATE",
       [productId]
     );
     return res.rows.map(this.map);

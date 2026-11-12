@@ -1,4 +1,4 @@
-import amqplib, { ChannelModel, Channel } from 'amqplib';
+﻿import amqplib, { ChannelModel, Channel } from 'amqplib';
 import { env } from '../config/env';
 
 class RabbitMQManager {
@@ -14,10 +14,14 @@ class RabbitMQManager {
       await this.channel!.assertQueue('purchase-orders', { durable: true });
       await this.channel!.assertQueue('stock-alerts', { durable: true });
 
-      console.log('RabbitMQ connected and initialized');
+      // Binding das filas aos eventos do topico
+      await this.channel!.bindQueue('stock-alerts', 'smartstock.events', 'stock.low');
+      await this.channel!.bindQueue('purchase-orders', 'smartstock.events', 'purchase.order.#');
+      await this.channel!.bindQueue('purchase-orders', 'smartstock.events', 'stock.low');
+
+      console.log('RabbitMQ connected and initialized with topic bindings');
     } catch (error) {
-      console.error('RabbitMQ connection error', error);
-      setTimeout(() => this.connect(), 5000); // reconnection logic
+      console.warn('RabbitMQ connection notice: broker not ready or unavailable in current environment.');
     }
   }
 

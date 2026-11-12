@@ -3,6 +3,7 @@ import { Package, Truck, ShoppingCart, AlertTriangle, Clock, PlayCircle, Downloa
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { dashboardApi } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
+import { Skeleton } from '../components/ui/Skeleton';
 import toast from 'react-hot-toast';
 
 export default function Dashboard() {
@@ -44,7 +45,40 @@ export default function Dashboard() {
     }
   };
 
-  if (!metrics) return <div className="p-8 text-center text-gray-500">Carregando dashboard...</div>;
+  if (!metrics) {
+    return (
+      <div className="space-y-6">
+        <div className="flex justify-between items-center">
+          <div>
+            <Skeleton className="h-8 w-48 mb-2" />
+            <Skeleton className="h-4 w-72" />
+          </div>
+          <Skeleton className="h-10 w-44 rounded-lg" />
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div key={i} className="bg-white p-5 rounded-xl border border-gray-100 flex items-center gap-3">
+              <Skeleton className="h-10 w-10 rounded-lg flex-shrink-0" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-3 w-16" />
+                <Skeleton className="h-6 w-12" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white p-6 rounded-xl border border-gray-100 h-80">
+            <Skeleton className="h-6 w-48 mb-6" />
+            <Skeleton className="h-56 w-full rounded-xl" />
+          </div>
+          <div className="bg-white p-6 rounded-xl border border-gray-100 h-80">
+            <Skeleton className="h-6 w-48 mb-6" />
+            <Skeleton className="h-56 w-full rounded-xl" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const stats = [
     { label: 'Total Produtos', value: metrics.totalProducts || 0, icon: Package, color: 'text-blue-600', bg: 'bg-blue-100' },

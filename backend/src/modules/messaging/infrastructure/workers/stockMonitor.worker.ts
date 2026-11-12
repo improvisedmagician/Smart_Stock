@@ -1,30 +1,33 @@
-import { CheckSafetyStockUseCase } from '../../application/usecases/CheckSafetyStockUseCase';
-import { rabbitMQManager } from '../../../../shared/messaging/rabbitmq';
-
-class CircuitBreaker {
-  async execute(action: () => Promise<any>): Promise<any> {
-    try {
-      return await action();
-    } catch (error) {
-      console.error('Circuit breaker alert:', error);
-      throw error;
-    }
-  }
-}
+﻿import { CheckSafetyStockUseCase } from '../../application/usecases/CheckSafetyStockUseCase';
+import { ProcessPurchaseOrderUseCase } from '../../application/usecases/ProcessPurchaseOrderUseCase';
+import { RabbitMQBroker } from '../adapters/RabbitMQBroker';
+import { CircuitBreaker } from '../adapters/CircuitBreaker';
+import { PostgresPurchaseOrderRepository } from '../../../inventory/infrastructure/adapters/PostgresPurchaseOrderRepository';
+import { PostgresProductRepository } from '../../../inventory/infrastructure/adapters/PostgresProductRepository';
+import { pgPool } from '../../../../shared/database/postgres';
 
 export const startStockMonitorWorker = async () => {
   const circuitBreaker = new CircuitBreaker();
-  const checkSafetyStock = new CheckSafetyStockUseCase(rabbitMQManager);
+  const broker = new RabbitMQBroker();
 
-  const channel = rabbitMQManager.getChannel();
-  await channel.consume('stock-alerts', async (msg: any) => {
-    if (msg) {
-      await circuitBreaker.execute(async () => {
-        const data = JSON.parse(msg.content.toString());
-        await checkSafetyStock.execute(data);
-        channel.ack(msg);
-      });
-    }
+  const checkSafetyStock = new CheckSafetyStockUseCase(broker);
+  const orderRepo = new PostgresPurchaseOrderRepository(pgPool);
+  const productRepo = new PostgresProductRepository(pgPool);
+  const processPurchaseOrder = new ProcessPurchaseOrderUseCase(orderRepo, productRepo);
+
+  // Consumidor 1: Alertas de estoque baixo
+  await broker.subscribe('stock-alerts', async (data: any) => {
+    await circuitBreaker.execute(async () => {
+      await checkSafetyStock.execute(data);
+    });
   });
-  console.log('Stock monitor worker started');
+
+  // Consumidor 2: Geracao automatica de ordens de compra
+  await broker.subscribe('purchase-orders', async (data: any) => {
+    await circuitBreaker.execute(async () => {
+      await processPurchaseOrder.execute(data);
+    });
+  });
+
+  console.log('[Worker] Monitor de estoque e emissor automatico de compras inicializados com CircuitBreaker.');
 };
