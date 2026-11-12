@@ -16,6 +16,7 @@ import PurchaseOrders from './pages/PurchaseOrders';
 import Batches from './pages/Batches';
 import AuditLogs from './pages/AuditLogs';
 import Users from './pages/Users';
+import Operations from './pages/Operations';
 
 const IndexRedirect = () => {
   const { isGerente, user } = useAuth();
@@ -39,6 +40,7 @@ function App() {
             <Route path="inbound" element={<Inbound />} />
             <Route path="outbound" element={<Outbound />} />
             <Route path="batches" element={<Batches />} />
+            <Route path="operations" element={<Operations />} />
             <Route path="purchase-orders" element={<ProtectedRoute requireGerente><PurchaseOrders /></ProtectedRoute>} />
             <Route path="audit" element={<ProtectedRoute requireGerente><AuditLogs /></ProtectedRoute>} />
             <Route path="users" element={<ProtectedRoute requireGerente><Users /></ProtectedRoute>} />

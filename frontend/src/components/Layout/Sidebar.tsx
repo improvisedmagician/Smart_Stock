@@ -1,7 +1,7 @@
-﻿import React from 'react';
+import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { LayoutDashboard, Package, Truck, ArrowDownToLine, ArrowUpFromLine, ShoppingCart, Warehouse, X, Layers, Shield, Users } from 'lucide-react';
+import { LayoutDashboard, Package, Truck, ArrowDownToLine, ArrowUpFromLine, ShoppingCart, Warehouse, X, Layers, Shield, Users, ArrowLeftRight } from 'lucide-react';
 
 export const Sidebar: React.FC<{isOpen: boolean, setIsOpen: (v: boolean) => void}> = ({ isOpen, setIsOpen }) => {
   const { isGerente } = useAuth();
@@ -13,6 +13,7 @@ export const Sidebar: React.FC<{isOpen: boolean, setIsOpen: (v: boolean) => void
     { to: '/batches', icon: Layers, label: 'Lotes & Validades' },
     { to: '/inbound', icon: ArrowDownToLine, label: 'Entrada de Mercadorias' },
     { to: '/outbound', icon: ArrowUpFromLine, label: 'Expedição FEFO' },
+    { to: '/operations', icon: ArrowLeftRight, label: 'Operações & Kardex' },
     ...(isGerente ? [{ to: '/purchase-orders', icon: ShoppingCart, label: 'Ordens de Compra' }] : []),
     ...(isGerente ? [{ to: '/users', icon: Users, label: 'Acessos' }] : []),
     ...(isGerente ? [{ to: '/audit', icon: Shield, label: 'Auditoria' }] : [])

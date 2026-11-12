@@ -1,12 +1,22 @@
 import { Router } from 'express';
 import { InspectionController } from '../controllers/InspectionController';
-import { authMiddleware } from '../../../../shared/middleware/auth.middleware';
+import { ListInspectionsUseCase, ExecuteInspectionUseCase } from '../../application/usecases/inspections/InspectionUseCases';
+import { PostgresInspectionRepository } from '../adapters/PostgresInspectionRepository';
+import { PostgresBatchRepository } from '../adapters/PostgresBatchRepository';
+import { pgPool } from '../../../../shared/database/postgres';
+import { authMiddleware, AuthRequest } from '../../../../shared/middleware/auth.middleware';
 
 const router = Router();
-const controller = new InspectionController();
+const inspectionRepo = new PostgresInspectionRepository(pgPool);
+const batchRepo = new PostgresBatchRepository(pgPool);
+const controller = new InspectionController(
+  new ListInspectionsUseCase(inspectionRepo),
+  new ExecuteInspectionUseCase(inspectionRepo, batchRepo)
+);
 
 router.use(authMiddleware);
-router.get('/', (req, res) => controller.list(req, res));
-router.post('/', (req, res) => controller.create(req, res));
+
+router.get('/', (req: AuthRequest, res, next) => controller.list(req, res, next));
+router.post('/', (req: AuthRequest, res, next) => controller.create(req, res, next));
 
 export default router;

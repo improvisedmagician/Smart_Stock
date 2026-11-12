@@ -1,12 +1,22 @@
 import { Router } from 'express';
 import { MovementController } from '../controllers/MovementController';
-import { authMiddleware } from '../../../../shared/middleware/auth.middleware';
+import { ListMovementsUseCase, RecordMovementUseCase } from '../../application/usecases/movements/MovementUseCases';
+import { PostgresMovementRepository } from '../adapters/PostgresMovementRepository';
+import { PostgresBatchRepository } from '../adapters/PostgresBatchRepository';
+import { pgPool } from '../../../../shared/database/postgres';
+import { authMiddleware, AuthRequest } from '../../../../shared/middleware/auth.middleware';
 
 const router = Router();
-const controller = new MovementController();
+const movementRepo = new PostgresMovementRepository(pgPool);
+const batchRepo = new PostgresBatchRepository(pgPool);
+const controller = new MovementController(
+  new ListMovementsUseCase(movementRepo),
+  new RecordMovementUseCase(movementRepo, batchRepo)
+);
 
 router.use(authMiddleware);
-router.get('/', (req, res) => controller.list(req, res));
-router.post('/', (req, res) => controller.create(req, res));
+
+router.get('/', (req: AuthRequest, res, next) => controller.list(req, res, next));
+router.post('/', (req: AuthRequest, res, next) => controller.create(req, res, next));
 
 export default router;

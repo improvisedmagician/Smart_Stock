@@ -41,8 +41,55 @@ export interface Batch {
   expiryDate: string;
   initialQuantity: number;
   currentQuantity: number;
-  status: 'DISPONIVEL' | 'VENCIDO' | 'ESGOTADO';
+  status: 'DISPONIVEL' | 'VENCIDO' | 'ESGOTADO' | 'QUARENTENA' | 'REPROVADO';
   createdAt: string;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  description?: string;
+}
+
+export interface Location {
+  id: string;
+  aisle: string;
+  shelf: string;
+  description?: string;
+}
+
+export interface Carrier {
+  id: string;
+  cnpj: string;
+  name: string;
+  phone?: string;
+}
+
+export interface Client {
+  id: string;
+  document: string;
+  name: string;
+  email?: string;
+  phone?: string;
+}
+
+export interface QualityInspection {
+  id: string;
+  batchId: string;
+  inspectorId: string;
+  approved: boolean;
+  notes?: string;
+  inspectionDate: string;
+}
+
+export interface StockMovement {
+  id: string;
+  batchId: string;
+  userId?: string;
+  type: 'ENTRADA' | 'SAIDA' | 'AJUSTE' | 'PERDA_VENCIMENTO';
+  quantity: number;
+  notes?: string;
+  movementDate: string;
 }
 
 export interface BatchAllocation {

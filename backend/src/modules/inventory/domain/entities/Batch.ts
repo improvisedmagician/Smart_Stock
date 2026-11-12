@@ -6,7 +6,7 @@ export interface Batch {
   expiryDate: Date;
   initialQuantity: number;
   currentQuantity: number;
-  status: 'DISPONIVEL' | 'ESGOTADO' | 'VENCIDO' | 'QUARENTENA';
+  status: 'DISPONIVEL' | 'ESGOTADO' | 'VENCIDO' | 'QUARENTENA' | 'REPROVADO';
   createdAt: Date;
   updatedAt: Date;
 }

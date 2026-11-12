@@ -1,4 +1,4 @@
-﻿import { Request, Response, NextFunction } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { LoginUseCase } from '../../application/usecases/LoginUseCase';
 import { RegisterUseCase } from '../../application/usecases/RegisterUseCase';
@@ -9,6 +9,7 @@ import { UserRepositoryPort } from '../../domain/ports/UserRepository.port';
 import { AuthRequest } from '../../../../shared/middleware/auth.middleware';
 import { logAudit } from '../../../../shared/middleware/audit.middleware';
 import { env } from '../../../../shared/config/env';
+import { tokenBlacklist } from '../../../../shared/security/tokenBlacklist';
 
 export class AuthController {
   constructor(
@@ -214,4 +215,22 @@ export class AuthController {
       next(error);
     }
   }
+
+  async logout(req: Request, res: Response, next: NextFunction) {
+    try {
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        const token = authHeader.split(' ')[1];
+        tokenBlacklist.revoke(token);
+      }
+      const { refreshToken } = req.body;
+      if (refreshToken) {
+        tokenBlacklist.revoke(refreshToken);
+      }
+      res.json({ message: 'Logout realizado com sucesso. Sessão e tokens revogados.' });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
+

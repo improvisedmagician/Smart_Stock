@@ -1,4 +1,4 @@
-﻿import axios from 'axios';
+import axios from 'axios';
 
 const api = axios.create({
   baseURL: '/api',
@@ -119,6 +119,7 @@ api.interceptors.response.use(
 export const auditApi = { list: () => api.get('/audit') };
 export const authApi = {
   login: (data: any) => api.post('/auth/login', data),
+  logout: (refreshToken?: string) => api.post('/auth/logout', { refreshToken }),
   refreshToken: (refreshToken: string) => api.post('/auth/refresh', { refreshToken }),
   oauthLogin: (data: any) => api.post('/auth/oauth', data),
   oauthAuthorize: (data: any) => api.post('/auth/oauth/authorize', data),
@@ -160,6 +161,40 @@ export const batchesApi = {
   expedition: (data: any) => api.post('/batches/expedition', data),
 };
 
+export const categoriesApi = {
+  list: () => api.get('/categories'),
+  create: (data: any) => api.post('/categories', data),
+  delete: (id: number) => api.delete(`/categories/${id}`),
+};
+
+export const locationsApi = {
+  list: () => api.get('/locations'),
+  create: (data: any) => api.post('/locations', data),
+  delete: (id: string) => api.delete(`/locations/${id}`),
+};
+
+export const carriersApi = {
+  list: () => api.get('/carriers'),
+  create: (data: any) => api.post('/carriers', data),
+  delete: (id: string) => api.delete(`/carriers/${id}`),
+};
+
+export const clientsApi = {
+  list: () => api.get('/clients'),
+  create: (data: any) => api.post('/clients', data),
+  delete: (id: string) => api.delete(`/clients/${id}`),
+};
+
+export const inspectionsApi = {
+  list: () => api.get('/inspections'),
+  create: (data: { batchId: string; approved: boolean; notes?: string }) => api.post('/inspections', data),
+};
+
+export const movementsApi = {
+  list: (limit?: number) => api.get('/movements', { params: { limit } }),
+  create: (data: { batchId: string; type: string; quantity: number; notes?: string }) => api.post('/movements', data),
+};
+
 export const purchaseOrdersApi = {
   list: () => api.get('/purchase-orders'),
   create: (data: any) => api.post('/purchase-orders', data),
@@ -176,3 +211,4 @@ export const dashboardApi = {
 };
 
 export default api;
+

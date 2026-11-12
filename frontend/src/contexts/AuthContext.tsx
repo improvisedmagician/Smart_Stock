@@ -1,5 +1,7 @@
-﻿import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { User } from '../types';
+
+import { authApi } from '../services/api';
 
 interface AuthContextType {
   user: User | null;
@@ -30,6 +32,8 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({ children }
   };
 
   const logout = () => {
+    const refreshToken = localStorage.getItem('refreshToken') || undefined;
+    authApi.logout(refreshToken).catch(() => {});
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');
