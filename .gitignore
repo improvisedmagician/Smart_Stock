@@ -20,3 +20,15 @@ rabbitmq_data/
 *.swp
 *.swo
 .DS_Store
+
+# Office, presentation and report files
+*.docx
+*.doc
+*.pdf
+*.pptx
+*.xlsx
+GUIA_APRESENTACAO_TCC.*
+CONTINUACAO.md
+relatorio_*
+docs/relatorio_*
+scripts/
