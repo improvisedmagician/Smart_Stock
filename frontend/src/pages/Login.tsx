@@ -35,7 +35,7 @@ export default function Login() {
     setLoading(true);
     try {
       const res = await authApi.login({ email, password });
-      login(res.data.token, res.data.user);
+      login(res.data.token, res.data.user, res.data.refreshToken);
       toast.success(`Bem-vindo(a), ${res.data.user.name || res.data.user.email}!`);
       const targetRoute = res.data.user.role === 'GERENTE' ? '/dashboard' : '/batches';
       navigate(targetRoute);

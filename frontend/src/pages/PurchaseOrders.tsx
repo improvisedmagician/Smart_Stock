@@ -3,6 +3,7 @@ import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { 
   Plus, 
   Package, 
@@ -24,6 +25,8 @@ export default function PurchaseOrders() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [deleteOrderId, setDeleteOrderId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   
   // Modal de Recebimento no Estoque
   const [orderToReceive, setOrderToReceive] = useState<any | null>(null);
@@ -106,18 +109,20 @@ export default function PurchaseOrders() {
   };
 
   // Exclusão definitiva de ordem
-  const handleDelete = async (id: string) => {
-    if (window.confirm(`Deseja realmente excluir a ordem PO-${id.split('-')[0]}?`)) {
-      setActionLoading(id);
-      try {
-        await purchaseOrdersApi.delete(id);
-        toast.success(`Ordem PO-${id.split('-')[0]} excluída com sucesso!`);
-        await loadData();
-      } catch (error: any) {
-        toast.error(error.response?.data?.error || 'Erro ao excluir ordem');
-      } finally {
-        setActionLoading(null);
-      }
+  const confirmDelete = async () => {
+    if (!deleteOrderId) return;
+    setIsDeleting(true);
+    setActionLoading(deleteOrderId);
+    try {
+      await purchaseOrdersApi.delete(deleteOrderId);
+      toast.success(`Ordem PO-${deleteOrderId.split('-')[0]} excluída com sucesso!`);
+      setDeleteOrderId(null);
+      await loadData();
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || 'Erro ao excluir ordem');
+    } finally {
+      setIsDeleting(false);
+      setActionLoading(null);
     }
   };
 
@@ -231,7 +236,7 @@ export default function PurchaseOrders() {
               </button>
               <button
                 type="button"
-                onClick={() => handleDelete(order.id)}
+                onClick={() => setDeleteOrderId(order.id)}
                 disabled={isBusy}
                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
                 title="Excluir Ordem"
@@ -273,7 +278,7 @@ export default function PurchaseOrders() {
               </span>
               <button
                 type="button"
-                onClick={() => handleDelete(order.id)}
+                onClick={() => setDeleteOrderId(order.id)}
                 disabled={isBusy}
                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
                 title="Excluir Ordem Finalizada"
@@ -505,6 +510,17 @@ export default function PurchaseOrders() {
           </form>
         </Modal>
       )}
+
+      <ConfirmModal
+        isOpen={!!deleteOrderId}
+        onClose={() => setDeleteOrderId(null)}
+        onConfirm={confirmDelete}
+        title="Excluir Ordem de Compra"
+        message={`Deseja realmente excluir a ordem PO-${deleteOrderId ? deleteOrderId.split('-')[0] : ''}? Esta ação removerá a ordem de reposição do sistema.`}
+        confirmText="Excluir Ordem"
+        loading={isDeleting}
+        variant="danger"
+      />
     </div>
   );
 }

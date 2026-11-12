@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { Search, Plus, Edit2, Trash2 } from 'lucide-react';
+﻿import React, { useState, useEffect } from 'react';
+import { Search, Plus, Edit2, Trash2, Building2 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { EmptyState } from '../components/ui/EmptyState';
+import { TableSkeletonRows } from '../components/ui/Skeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
 import { suppliersApi } from '../services/api';
@@ -12,16 +15,22 @@ export default function Suppliers() {
   const { isGerente } = useAuth();
   const [search, setSearch] = useState('');
   const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<any>(null);
+  const [deleteSupplier, setDeleteSupplier] = useState<any>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchSuppliers = async () => {
+    setLoading(true);
     try {
       const response = await suppliersApi.list();
       setSuppliers(response.data);
     } catch (error) {
       toast.error('Erro ao carregar fornecedores');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -39,15 +48,18 @@ export default function Suppliers() {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('Tem certeza que deseja excluir?')) {
-      try {
-        await suppliersApi.delete(id);
-        toast.success('Fornecedor excluído com sucesso');
-        fetchSuppliers();
-      } catch (error) {
-        toast.error((error as any).response?.data?.error || 'Erro ao excluir fornecedor');
-      }
+  const confirmDelete = async () => {
+    if (!deleteSupplier) return;
+    setIsDeleting(true);
+    try {
+      await suppliersApi.delete(deleteSupplier.id);
+      toast.success('Fornecedor excluído com sucesso');
+      setDeleteSupplier(null);
+      fetchSuppliers();
+    } catch (error) {
+      toast.error((error as any).response?.data?.error || 'Erro ao excluir fornecedor');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -118,29 +130,45 @@ export default function Suppliers() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 text-sm">
-              {filteredSuppliers.map(s => (
-                <tr key={s.id} className="hover:bg-gray-50">
-                  <td className="p-4 text-gray-900 font-mono">{s.cnpj}</td>
-                  <td className="p-4 font-medium text-gray-900">{s.companyName ?? s.razao_social}</td>
-                  <td className="p-4 text-gray-600">{s.leadTimeDays ?? s.lead_time_dias}</td>
-                  <td className="p-4"><Badge variant={s.active !== false ? 'success' : 'danger'}>{s.active !== false ? 'Ativo' : 'Inativo'}</Badge></td>
-                  <td className="p-4">
-                    {isGerente && (
-                      <div className="flex items-center gap-2">
-                        <button 
-                          onClick={() => openEditModal(s)}
-                          className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        <button onClick={() => handleDelete(s.id)} className="p-1 text-red-600 hover:bg-red-50 rounded">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    )}
+              {loading ? (
+                <TableSkeletonRows rows={4} columns={5} />
+              ) : filteredSuppliers.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-8">
+                    <EmptyState
+                      icon={Building2}
+                      title="Nenhum fornecedor encontrado"
+                      description={search ? "Nenhum fornecedor corresponde ao filtro de busca." : "Cadastre parceiros e fornecedores para associar aos produtos."}
+                      actionText={isGerente ? "Novo Fornecedor" : undefined}
+                      onAction={isGerente ? openCreateModal : undefined}
+                    />
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredSuppliers.map(s => (
+                  <tr key={s.id} className="hover:bg-gray-50">
+                    <td className="p-4 text-gray-900 font-mono">{s.cnpj}</td>
+                    <td className="p-4 font-medium text-gray-900">{s.companyName ?? s.razao_social}</td>
+                    <td className="p-4 text-gray-600">{s.leadTimeDays ?? s.lead_time_dias}</td>
+                    <td className="p-4"><Badge variant={s.active !== false ? 'success' : 'danger'}>{s.active !== false ? 'Ativo' : 'Inativo'}</Badge></td>
+                    <td className="p-4">
+                      {isGerente && (
+                        <div className="flex items-center gap-2">
+                          <button 
+                            onClick={() => openEditModal(s)}
+                            className="p-1 text-blue-600 hover:bg-blue-50 rounded"
+                          >
+                            <Edit2 size={16} />
+                          </button>
+                          <button onClick={() => setDeleteSupplier(s)} className="p-1 text-red-600 hover:bg-red-50 rounded">
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -166,6 +194,17 @@ export default function Suppliers() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        isOpen={!!deleteSupplier}
+        onClose={() => setDeleteSupplier(null)}
+        onConfirm={confirmDelete}
+        title="Excluir Fornecedor"
+        message={`Deseja realmente excluir o fornecedor "${deleteSupplier?.companyName ?? deleteSupplier?.razao_social}" (CNPJ: ${deleteSupplier?.cnpj})?`}
+        confirmText="Excluir Fornecedor"
+        loading={isDeleting}
+        variant="danger"
+      />
     </div>
   );
 }

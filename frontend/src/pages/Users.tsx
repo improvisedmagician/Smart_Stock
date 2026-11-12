@@ -4,6 +4,7 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
 import { authApi } from '../services/api';
@@ -16,6 +17,12 @@ export default function Users() {
   const [refreshing, setRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [selectedRoles, setSelectedRoles] = useState<Record<string, string>>({});
+  const [confirmAction, setConfirmAction] = useState<{
+    isOpen: boolean;
+    user: any;
+    action: 'reject' | 'delete';
+  } | null>(null);
+  const [isConfirmLoading, setIsConfirmLoading] = useState(false);
 
   const fetchUsers = async () => {
     try {
@@ -57,33 +64,24 @@ export default function Users() {
     }
   };
 
-  const handleReject = async (user: any) => {
-    if (window.confirm(`Deseja realmente recusar e remover a solicitação de acesso de ${user.name} (${user.email})?`)) {
-      setActionLoading(user.id);
-      try {
-        await authApi.deleteUser(user.id);
+  const executeConfirmAction = async () => {
+    if (!confirmAction?.user) return;
+    setIsConfirmLoading(true);
+    setActionLoading(confirmAction.user.id);
+    try {
+      await authApi.deleteUser(confirmAction.user.id);
+      if (confirmAction.action === 'reject') {
         toast.success('Solicitação recusada e removida com sucesso.');
-        await fetchUsers();
-      } catch (error: any) {
-        toast.error(error.response?.data?.error || 'Erro ao recusar solicitação');
-      } finally {
-        setActionLoading(null);
-      }
-    }
-  };
-
-  const handleDeleteUser = async (user: any) => {
-    if (window.confirm(`Deseja realmente excluir o acesso de ${user.name} (${user.email})?`)) {
-      setActionLoading(user.id);
-      try {
-        await authApi.deleteUser(user.id);
+      } else {
         toast.success('Usuário removido com sucesso.');
-        await fetchUsers();
-      } catch (error: any) {
-        toast.error(error.response?.data?.error || 'Erro ao excluir usuário');
-      } finally {
-        setActionLoading(null);
       }
+      setConfirmAction(null);
+      await fetchUsers();
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || 'Erro ao processar solicitação');
+    } finally {
+      setIsConfirmLoading(false);
+      setActionLoading(null);
     }
   };
 
@@ -200,7 +198,7 @@ export default function Users() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleReject(user)}
+                            onClick={() => setConfirmAction({ isOpen: true, user, action: 'reject' })}
                             disabled={isProcessing}
                             className="text-rose-600 hover:bg-rose-50 border-rose-200"
                           >
@@ -272,7 +270,7 @@ export default function Users() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleDeleteUser(u)}
+                            onClick={() => setConfirmAction({ isOpen: true, user: u, action: 'delete' })}
                             disabled={isProcessing}
                             className="text-gray-400 hover:text-rose-600 hover:bg-rose-50 border-gray-200"
                             title="Excluir usuário"
@@ -317,6 +315,21 @@ export default function Users() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        isOpen={!!confirmAction?.isOpen}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={executeConfirmAction}
+        title={confirmAction?.action === 'reject' ? "Recusar Solicitação" : "Excluir Usuário"}
+        message={
+          confirmAction?.action === 'reject'
+            ? `Deseja realmente recusar e remover a solicitação de acesso de ${confirmAction?.user?.name} (${confirmAction?.user?.email})?`
+            : `Deseja realmente excluir o acesso de ${confirmAction?.user?.name} (${confirmAction?.user?.email})? Esta ação revogará todo o acesso ao sistema.`
+        }
+        confirmText={confirmAction?.action === 'reject' ? "Recusar e Remover" : "Excluir Usuário"}
+        loading={isConfirmLoading}
+        variant="danger"
+      />
     </div>
   );
 }

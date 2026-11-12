@@ -3,6 +3,8 @@ import toast from 'react-hot-toast';
 import { AlertTriangle, CheckCircle, Clock, XCircle, RefreshCw, Download } from 'lucide-react';
 import { batchesApi, productsApi } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
+import { EmptyState } from '../components/ui/EmptyState';
+import { TableSkeletonRows } from '../components/ui/Skeleton';
 
 const STATUS_STYLES: Record<string, { icon: React.ReactNode; label: string; cls: string }> = {
   DISPONIVEL: { icon: <CheckCircle size={14} />, label: 'Disponível', cls: 'bg-green-100 text-green-700' },
@@ -144,9 +146,25 @@ export default function Batches() {
       {/* Batch table */}
       <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
         {loading ? (
-          <div className="flex justify-center items-center h-40 text-gray-400">Carregando lotes...</div>
+          <table className="min-w-full divide-y divide-gray-100">
+            <thead className="bg-gray-50">
+              <tr>
+                {['Prioridade FEFO', 'Nº Lote', 'Produto', 'Data Fabricação', 'Data Validade', 'Prazo', 'Qtd. Inicial', 'Qtd. Atual', 'Status'].map(h => (
+                  <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              <TableSkeletonRows rows={5} columns={9} />
+            </tbody>
+          </table>
         ) : filtered.length === 0 ? (
-          <div className="flex justify-center items-center h-40 text-gray-400">Nenhum lote encontrado</div>
+          <EmptyState
+            title="Nenhum lote encontrado"
+            description={filter || statusFilter !== 'TODOS' ? "Nenhum lote corresponde aos filtros aplicados." : "Não há lotes registrados no estoque no momento."}
+            actionText="Atualizar"
+            onAction={fetchAll}
+          />
         ) : (
           <table className="min-w-full divide-y divide-gray-100">
             <thead className="bg-gray-50">

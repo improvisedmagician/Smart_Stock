@@ -3,6 +3,9 @@ import { Search, Plus, Edit2, Trash2, Upload, Download, FileSpreadsheet, CheckCi
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { EmptyState } from '../components/ui/EmptyState';
+import { TableSkeletonRows } from '../components/ui/Skeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
 import { productsApi, batchesApi, suppliersApi } from '../services/api';
@@ -18,6 +21,9 @@ export default function Products() {
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [deleteProduct, setDeleteProduct] = useState<any>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Estados para Importação de CSV
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -28,6 +34,7 @@ export default function Products() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchAll = async () => {
+    setLoading(true);
     try {
       const [pRes, bRes, sRes] = await Promise.all([
         productsApi.list(),
@@ -39,6 +46,8 @@ export default function Products() {
       setSuppliers(sRes.data?.data || sRes.data || []);
     } catch (error) {
       toast.error('Erro ao carregar dados');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -56,15 +65,18 @@ export default function Products() {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('Tem certeza que deseja excluir?')) {
-      try {
-        await productsApi.delete(id);
-        toast.success('Produto excluído com sucesso');
-        fetchAll();
-      } catch (error) {
-        toast.error((error as any).response?.data?.error || 'Erro ao excluir produto');
-      }
+  const confirmDelete = async () => {
+    if (!deleteProduct) return;
+    setIsDeleting(true);
+    try {
+      await productsApi.delete(deleteProduct.id);
+      toast.success('Produto excluído com sucesso');
+      setDeleteProduct(null);
+      fetchAll();
+    } catch (error) {
+      toast.error((error as any).response?.data?.error || 'Erro ao excluir produto');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -317,50 +329,60 @@ export default function Products() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50 text-sm">
-              {filtered.map(p => (
-                <tr key={p.id} className="hover:bg-blue-50/30 transition-colors group">
-                  <td className="p-4 pl-6">
-                    <span className="font-mono text-xs font-semibold text-gray-700 bg-gray-100 px-2 py-1 rounded">{p.sku}</span>
-                  </td>
-                  <td className="p-4">
-                    <div className="font-semibold text-gray-900">{p.name}</div>
-                    <div className="text-xs text-gray-500">{p.category}</div>
-                  </td>
-                  <td className="p-4 text-gray-600">
-                    {supplierMap[p.supplierId] || '-'}
-                  </td>
-                  <td className="p-4">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex justify-between text-xs font-medium">
-                        <span className={p.isOutOfStock ? 'text-red-600' : p.isLowStock ? 'text-orange-600' : 'text-emerald-600'}>
-                          {p.isOutOfStock ? '[Esgotado]' : p.isLowStock ? '[Baixo]' : '[Adequado]'}
-                        </span>
-                        <span className="text-gray-600">{p.totalStock} {p.unit}</span>
-                      </div>
-                      <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
-                        <div className={`h-full rounded-full transition-all ${getProgressBarColor(p)}`} style={{ width: `${getProgressPercentage(p)}%` }}></div>
-                      </div>
-                      {p.hasExpiringSoon && <span className="text-[10px] text-orange-600 font-medium">Contém lotes a vencer</span>}
-                    </div>
-                  </td>
-                  <td className="p-4 pr-6 text-right">
-                    {isGerente ? (
-                      <div className="flex items-center justify-end gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => openEditModal(p)} className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200">
-                          <Edit2 size={12} /> Editar
-                        </button>
-                        <button onClick={() => handleDelete(p.id)} className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded border border-red-200">
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    ) : <span className="text-gray-400 text-xs">Sem acesso</span>}
-                  </td>
-                </tr>
-              ))}
-              {filtered.length === 0 && (
+              {loading ? (
+                <TableSkeletonRows rows={5} columns={5} />
+              ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-gray-400">Nenhum produto encontrado.</td>
+                  <td colSpan={5} className="p-8">
+                    <EmptyState
+                      title="Nenhum produto encontrado"
+                      description={search ? "Nenhum produto corresponde aos filtros da pesquisa." : "Cadastre produtos ou importe um arquivo CSV para começar."}
+                      actionText={isGerente ? "Novo Produto" : undefined}
+                      onAction={isGerente ? openCreateModal : undefined}
+                    />
+                  </td>
                 </tr>
+              ) : (
+                filtered.map(p => (
+                  <tr key={p.id} className="hover:bg-blue-50/30 transition-colors group">
+                    <td className="p-4 pl-6">
+                      <span className="font-mono text-xs font-semibold text-gray-700 bg-gray-100 px-2 py-1 rounded">{p.sku}</span>
+                    </td>
+                    <td className="p-4">
+                      <div className="font-semibold text-gray-900">{p.name}</div>
+                      <div className="text-xs text-gray-500">{p.category}</div>
+                    </td>
+                    <td className="p-4 text-gray-600">
+                      {supplierMap[p.supplierId] || '-'}
+                    </td>
+                    <td className="p-4">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex justify-between text-xs font-medium">
+                          <span className={p.isOutOfStock ? 'text-red-600' : p.isLowStock ? 'text-orange-600' : 'text-emerald-600'}>
+                            {p.isOutOfStock ? '[Esgotado]' : p.isLowStock ? '[Baixo]' : '[Adequado]'}
+                          </span>
+                          <span className="text-gray-600">{p.totalStock} {p.unit}</span>
+                        </div>
+                        <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
+                          <div className={`h-full rounded-full transition-all ${getProgressBarColor(p)}`} style={{ width: `${getProgressPercentage(p)}%` }}></div>
+                        </div>
+                        {p.hasExpiringSoon && <span className="text-[10px] text-orange-600 font-medium">Contém lotes a vencer</span>}
+                      </div>
+                    </td>
+                    <td className="p-4 pr-6 text-right">
+                      {isGerente ? (
+                        <div className="flex items-center justify-end gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                          <button onClick={() => openEditModal(p)} className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200">
+                            <Edit2 size={12} /> Editar
+                          </button>
+                          <button onClick={() => setDeleteProduct(p)} className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded border border-red-200">
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      ) : <span className="text-gray-400 text-xs">Sem acesso</span>}
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
@@ -494,6 +516,17 @@ export default function Products() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmModal
+        isOpen={!!deleteProduct}
+        onClose={() => setDeleteProduct(null)}
+        onConfirm={confirmDelete}
+        title="Excluir Produto"
+        message={`Tem certeza que deseja excluir o produto "${deleteProduct?.name}" (SKU: ${deleteProduct?.sku})? Esta ação não pode ser desfeita.`}
+        confirmText="Excluir Produto"
+        loading={isDeleting}
+        variant="danger"
+      />
     </div>
   );
 }

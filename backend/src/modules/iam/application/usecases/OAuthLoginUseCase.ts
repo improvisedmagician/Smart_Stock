@@ -1,4 +1,4 @@
-import bcrypt from 'bcrypt';
+﻿import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
 import { UserRepositoryPort } from '../../domain/ports/UserRepository.port';
@@ -15,6 +15,7 @@ export interface OAuthLoginDTO {
 
 export interface OAuthAuthResponse {
   token?: string;
+  refreshToken?: string;
   user?: any;
   provider: string;
   pendingApproval?: boolean;
@@ -38,10 +39,6 @@ export class OAuthLoginUseCase {
 
   constructor(private userRepository: UserRepositoryPort) {}
 
-  /**
-   * Passo 2 e 3 do fluxo OAuth 2.0:
-   * O IdP recebe as credenciais corporativas, valida senha no banco e emite o Authorization Code
-   */
   async authorize(params: {
     email: string;
     password?: string;
@@ -58,7 +55,6 @@ export class OAuthLoginUseCase {
 
     const email = params.email.trim().toLowerCase();
 
-    // 1. Validação estrita de Domínio Corporativo
     if (!email.endsWith(this.ALLOWED_DOMAIN)) {
       throw new AppError(
         `Acesso negado no IdP: apenas contas corporativas do domínio ${this.ALLOWED_DOMAIN} são autorizadas.`,
@@ -66,7 +62,6 @@ export class OAuthLoginUseCase {
       );
     }
 
-    // 2. Validação de Usuário Previamente Cadastrado
     const user = await this.userRepository.findByEmail(email);
     if (!user) {
       throw new AppError(
@@ -79,16 +74,14 @@ export class OAuthLoginUseCase {
       throw new AppError('Usuário corporativo desativado pelo administrador', 403);
     }
 
-    // 3. Validação da Senha Corporativa no IdP
     const isPasswordValid = await bcrypt.compare(params.password, user.passwordHash);
     if (!isPasswordValid) {
       throw new AppError('Credenciais corporativas inválidas no IdP. Verifique sua senha.', 401);
     }
 
-    // 4. Emissão do Código de Autorização Temporário (TTL 2 minutos)
     const code = 'auth_code_' + uuidv4().replace(/-/g, '');
     const redirectBase = params.redirectUri || '/oauth/callback';
-    const expiresAt = Date.now() + 2 * 60 * 1000; // 2 min
+    const expiresAt = Date.now() + 2 * 60 * 1000;
 
     OAuthLoginUseCase.codeStore.set(code, {
       userId: user.id,
@@ -99,27 +92,19 @@ export class OAuthLoginUseCase {
       redirectUri: redirectBase
     });
 
-    const separator = redirectBase.includes('?') ? '&' : '?';
-    const finalRedirect = `${redirectBase}${separator}code=${code}&state=${encodeURIComponent(params.state || '')}`;
+    const sep = redirectBase.includes('?') ? '&' : '?';
+    const stateParam = params.state ? `&state=${encodeURIComponent(params.state)}` : '';
+    const fullRedirectUri = `${redirectBase}${sep}code=${code}${stateParam}`;
 
-    return { code, redirectUri: finalRedirect };
+    return { code, redirectUri: fullRedirectUri };
   }
 
-  /**
-   * Passo 4 do fluxo OAuth 2.0:
-   * Troca do Authorization Code pelo Token JWT definitivo (com queima do código de uso único)
-   */
-  async exchangeCode(code: string): Promise<{ token: string; user: any; provider: string }> {
-    if (!code) {
-      throw new AppError('Código de autorização não informado', 400);
-    }
-
+  async exchangeCode(code: string): Promise<OAuthAuthResponse> {
     const record = OAuthLoginUseCase.codeStore.get(code);
     if (!record) {
-      throw new AppError('Código de autorização inválido ou já utilizado (Proteção contra Replay Attack)', 400);
+      throw new AppError('Código de autorização inválido ou já utilizado', 400);
     }
 
-    // Consome imediatamente para evitar reutilização
     OAuthLoginUseCase.codeStore.delete(code);
 
     if (Date.now() > record.expiresAt) {
@@ -132,27 +117,33 @@ export class OAuthLoginUseCase {
         email: record.email,
         role: record.role,
         name: record.name,
-        authProvider: 'openid-connect'
+        authProvider: 'openid-connect',
+        tokenType: 'access'
       },
       env.JWT_SECRET,
-      { expiresIn: '1d' }
+      { expiresIn: '1h' }
+    );
+
+    const refreshToken = jwt.sign(
+      { userId: record.userId, tokenType: 'refresh' },
+      env.JWT_SECRET,
+      { expiresIn: '7d' }
     );
 
     return {
       token,
+      refreshToken,
       user: {
         id: record.userId,
         email: record.email,
         role: record.role,
         name: record.name
       },
-      provider: 'openid-connect'
+      provider: 'openid-connect',
+      pendingApproval: false
     };
   }
 
-  /**
-   * Obtém a URL oficial do Google OAuth 2.0 (OpenID Connect)
-   */
   getGoogleAuthUrl(state = 'google'): { configured: boolean; url?: string; message?: string } {
     if (!env.GOOGLE_CLIENT_ID) {
       return {
@@ -178,9 +169,6 @@ export class OAuthLoginUseCase {
     };
   }
 
-  /**
-   * Troca o Authorization Code do Google pelo token e dados do usuário (IdP Real)
-   */
   async exchangeGoogleCode(code: string): Promise<OAuthAuthResponse> {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
       throw new AppError('Google OAuth 2.0 não está configurado no servidor (.env incompleto)', 500);
@@ -188,7 +176,6 @@ export class OAuthLoginUseCase {
 
     const redirectUri = env.GOOGLE_REDIRECT_URI || 'http://localhost:5173/oauth/callback';
 
-    // 1. Troca do código de autorização pelo Access Token junto ao Google
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -209,7 +196,6 @@ export class OAuthLoginUseCase {
 
     const tokenData = (await tokenRes.json()) as any;
 
-    // 2. Consulta ao UserInfo Endpoint da Google
     const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${tokenData.access_token}` }
     });
@@ -233,9 +219,7 @@ export class OAuthLoginUseCase {
     const email = googleProfile.email.trim().toLowerCase();
     let user = await this.userRepository.findByEmail(email);
 
-    // 3. Verificação de Primeiro Acesso / Aprovação Prévia pelo Administrador
     if (!user) {
-      // Se for a conta do administrador padrão do sistema, aprova imediatamente
       const isSystemAdmin = email === 'admin@smartstock.com';
       const role = isSystemAdmin ? 'GERENTE' : 'PENDENTE';
       const active = isSystemAdmin ? true : false;
@@ -251,26 +235,27 @@ export class OAuthLoginUseCase {
         updatedAt: new Date()
       });
 
-      if (!active || role === 'PENDENTE') {
+      if (!active) {
         return {
+          provider: 'google',
           pendingApproval: true,
           email: user.email,
           name: user.name,
-          message: 'Sua solicitação de acesso foi registrada com sucesso! Aguarde a aprovação do Administrador do armazém, que irá definir o seu nível de acesso.',
-          provider: 'google'
+          message: 'Conta registrada via Google. Aguardando aprovação do Gerente do armazém.'
         };
       }
-    } else if (!user.active || user.role === 'PENDENTE') {
+    }
+
+    if (!user.active || user.role === 'PENDENTE') {
       return {
+        provider: 'google',
         pendingApproval: true,
         email: user.email,
         name: user.name,
-        message: 'Sua conta Google está cadastrada e aguardando liberação e definição de nível de acesso pelo Administrador.',
-        provider: 'google'
+        message: 'Acesso pendente de liberação pelo Gerente do armazém.'
       };
     }
 
-    // 4. Emissão do JWT de sessão da aplicação (usuário aprovado e ativo)
     const token = jwt.sign(
       {
         userId: user.id,
@@ -278,14 +263,22 @@ export class OAuthLoginUseCase {
         role: user.role,
         name: user.name,
         authProvider: 'google',
-        picture: googleProfile.picture
+        picture: googleProfile.picture,
+        tokenType: 'access'
       },
       env.JWT_SECRET,
-      { expiresIn: '1d' }
+      { expiresIn: '1h' }
+    );
+
+    const refreshToken = jwt.sign(
+      { userId: user.id, tokenType: 'refresh' },
+      env.JWT_SECRET,
+      { expiresIn: '7d' }
     );
 
     return {
       token,
+      refreshToken,
       user: {
         id: user.id,
         email: user.email,
@@ -304,11 +297,9 @@ export class OAuthLoginUseCase {
     }
 
     if (dto.provider === 'google' || !dto.code.startsWith('auth_code_')) {
-      // Se explicitamente solicitado google ou se o formato do código não for o interno (auth_code_...)
       if (dto.provider === 'google') {
         return this.exchangeGoogleCode(dto.code);
       }
-      // Se não for auth_code_, tenta validar se é um código Google ou interno
       try {
         return await this.exchangeCode(dto.code);
       } catch {

@@ -50,8 +50,8 @@ export default function OAuthCallback() {
           return;
         }
 
-        const { token, user } = res.data;
-        login(token, user);
+        const { token, refreshToken, user } = res.data;
+        login(token, user, refreshToken);
         toast.success(`Acesso concedido via ${res.data.provider === 'google' ? 'Google' : 'SSO'}! Bem-vindo(a), ${user.name}!`);
 
         const targetRoute = user.role === 'GERENTE' ? '/dashboard' : '/batches';

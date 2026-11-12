@@ -1,4 +1,4 @@
-import { Router } from 'express';
+﻿import { Router } from 'express';
 import { AuthController } from '../controllers/AuthController';
 import { LoginUseCase } from '../../application/usecases/LoginUseCase';
 import { RegisterUseCase } from '../../application/usecases/RegisterUseCase';
@@ -21,8 +21,9 @@ const authController = new AuthController(
   userRepository
 );
 
-// Public Auth (Credentials & OAuth2/OpenID Connect)
+// Public Auth (Credentials, Refresh Token & OAuth2/OpenID Connect)
 router.post('/login', (req, res, next) => authController.login(req, res, next));
+router.post('/refresh', (req, res, next) => authController.refreshToken(req, res, next));
 router.get('/oauth/providers', (req, res) => authController.getOAuthProviders(req, res));
 router.get('/oauth/google/url', (req, res, next) => authController.getGoogleAuthUrl(req, res, next));
 router.post('/oauth/authorize', (req, res, next) => authController.oauthAuthorize(req, res, next));

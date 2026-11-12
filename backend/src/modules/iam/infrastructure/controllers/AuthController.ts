@@ -1,4 +1,5 @@
-import { Request, Response, NextFunction } from 'express';
+﻿import { Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
 import { LoginUseCase } from '../../application/usecases/LoginUseCase';
 import { RegisterUseCase } from '../../application/usecases/RegisterUseCase';
 import { GetProfileUseCase } from '../../application/usecases/GetProfileUseCase';
@@ -7,6 +8,7 @@ import { OAuthLoginUseCase } from '../../application/usecases/OAuthLoginUseCase'
 import { UserRepositoryPort } from '../../domain/ports/UserRepository.port';
 import { AuthRequest } from '../../../../shared/middleware/auth.middleware';
 import { logAudit } from '../../../../shared/middleware/audit.middleware';
+import { env } from '../../../../shared/config/env';
 
 export class AuthController {
   constructor(
@@ -23,6 +25,55 @@ export class AuthController {
       const { email, password } = req.body;
       const result = await this.loginUseCase.execute(email, password);
       res.json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async refreshToken(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { refreshToken } = req.body;
+      if (!refreshToken) {
+        return res.status(400).json({ error: 'Refresh token é obrigatório' });
+      }
+
+      let payload: any;
+      try {
+        payload = jwt.verify(refreshToken, env.JWT_SECRET);
+      } catch (err) {
+        return res.status(401).json({ error: 'Refresh token expirado ou inválido' });
+      }
+
+      if (!payload || !payload.userId || payload.tokenType !== 'refresh') {
+        return res.status(401).json({ error: 'Token inválido para renovação' });
+      }
+
+      if (!this.userRepository) {
+        return res.status(500).json({ error: 'Repositório de usuários não injetado' });
+      }
+
+      const user = await this.userRepository.findById(payload.userId);
+      if (!user || !user.active) {
+        return res.status(401).json({ error: 'Usuário não encontrado ou inativo' });
+      }
+
+      const newToken = jwt.sign(
+        { userId: user.id, email: user.email, role: user.role, name: user.name, tokenType: 'access' },
+        env.JWT_SECRET,
+        { expiresIn: '1h' }
+      );
+
+      const newRefreshToken = jwt.sign(
+        { userId: user.id, tokenType: 'refresh' },
+        env.JWT_SECRET,
+        { expiresIn: '7d' }
+      );
+
+      res.json({
+        token: newToken,
+        refreshToken: newRefreshToken,
+        user: { id: user.id, email: user.email, role: user.role, name: user.name }
+      });
     } catch (error) {
       next(error);
     }
