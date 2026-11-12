@@ -43,14 +43,23 @@ export default function PurchaseOrders() {
 
   const loadData = async () => {
     try {
-      const [ordRes, prodRes, supRes] = await Promise.all([
+      const [ordRes, prodRes, supRes] = await Promise.allSettled([
         purchaseOrdersApi.list(),
         productsApi.list(),
         suppliersApi.list()
       ]);
-      setOrders(ordRes.data?.data || ordRes.data || []);
-      setProducts(prodRes.data?.data || prodRes.data || []);
-      setSuppliers(supRes.data?.data || supRes.data || []);
+      if (ordRes.status === 'fulfilled') {
+        const d = ordRes.value.data;
+        setOrders(d?.data || (Array.isArray(d) ? d : []));
+      }
+      if (prodRes.status === 'fulfilled') {
+        const d = prodRes.value.data;
+        setProducts(d?.data || (Array.isArray(d) ? d : []));
+      }
+      if (supRes.status === 'fulfilled') {
+        const d = supRes.value.data;
+        setSuppliers(d?.data || (Array.isArray(d) ? d : []));
+      }
     } catch {
       toast.error('Erro ao carregar dados do painel de compras');
     }
@@ -58,24 +67,26 @@ export default function PurchaseOrders() {
 
   useEffect(() => { loadData(); }, []);
 
-  const productMap = Object.fromEntries(products.map(p => [p.id, p]));
+  const productMap = Object.fromEntries(products.map(p => [p.id || p.sku, p]));
   const supplierMap = Object.fromEntries(suppliers.map(s => [s.id, s.tradeName || s.nome_fantasia || s.companyName || s.razao_social]));
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     
-    const selectedProd = products.find(p => p.id === productId);
+    const selectedProd = products.find(p => (p.id && p.id === productId) || (p.sku && p.sku === productId));
     if (!selectedProd) {
       toast.error('Produto inválido');
       setLoading(false);
       return;
     }
+
+    const supplierId = selectedProd.supplierId || selectedProd.fornecedor_id || selectedProd.id_fornecedor || (suppliers[0]?.id ?? '');
     
     try {
       await purchaseOrdersApi.create({
-        productId,
-        supplierId: selectedProd.supplierId || selectedProd.fornecedor_id,
+        productId: selectedProd.id || selectedProd.sku,
+        supplierId,
         quantity: Number(quantity),
         notes,
         triggeredBy: 'MANUAL',
@@ -399,10 +410,12 @@ export default function PurchaseOrders() {
             >
               <option value="">Selecione um produto...</option>
               {products.map(p => {
-                const pUnit = formatUnit(p.unit);
+                const pId = p.id || p.sku;
+                const pName = p.name || p.nome || p.nome_produto || p.sku;
+                const pUnit = formatUnit(p.unit || p.unidade_medida);
                 return (
-                  <option key={p.id} value={p.id}>
-                    {p.sku} - {p.name || p.nome} [{pUnit.full}]
+                  <option key={pId} value={pId}>
+                    {p.sku || p.id} - {pName} [{pUnit.full}]
                   </option>
                 );
               })}

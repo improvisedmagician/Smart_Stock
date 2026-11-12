@@ -9,6 +9,7 @@ import { TableSkeletonRows } from '../components/ui/Skeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
 import { productsApi, batchesApi, suppliersApi } from '../services/api';
+import { exportToCsv } from '../utils/exportCsv';
 
 export default function Products() {
   const { isGerente } = useAuth();
@@ -116,6 +117,25 @@ export default function Products() {
     } catch (error) {
       toast.error('Erro ao baixar modelo de importação');
     }
+  };
+
+  const handleExportCsv = () => {
+    if (products.length === 0) {
+      toast.error('Nenhum produto cadastrado para exportar.');
+      return;
+    }
+    const rows = productsWithStats.map(p => ({
+      SKU: p.sku,
+      Nome: p.name || p.nome || p.nome_produto,
+      Categoria: p.category || p.categoria || 'Geral',
+      Unidade: p.unit || p.unidade_medida || 'UN',
+      Estoque_Atual: p.totalStock,
+      Estoque_Seguranca: p.safetyStock || 0,
+      Status: p.isOutOfStock ? 'Esgotado' : p.isLowStock ? 'Estoque Baixo' : 'Disponivel',
+      Fornecedor: supplierMap[p.supplierId || p.id_fornecedor] || 'Nao Homologado'
+    }));
+    exportToCsv('relatorio_produtos_estoque', rows);
+    toast.success('Produtos exportados em CSV com sucesso!');
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -271,18 +291,24 @@ export default function Products() {
           <h1 className="text-2xl font-bold text-gray-900">Inventário de Produtos</h1>
           <p className="text-sm text-gray-500 mt-1">Gestão visual de estoque, catálogo e importação em lote.</p>
         </div>
-        {isGerente && (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setIsImportModalOpen(true)} className="flex items-center gap-2">
-              <Upload className="w-4 h-4 text-primary" />
-              Importar CSV
-            </Button>
-            <Button onClick={openCreateModal}>
-              <Plus className="w-4 h-4 mr-2" />
-              Adicionar Item
-            </Button>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={handleExportCsv} className="flex items-center gap-2" title="Exportar catálogo e saldo atual em CSV">
+            <Download className="w-4 h-4 text-emerald-600" />
+            Exportar CSV
+          </Button>
+          {isGerente && (
+            <>
+              <Button variant="outline" onClick={() => setIsImportModalOpen(true)} className="flex items-center gap-2">
+                <Upload className="w-4 h-4 text-primary" />
+                Importar CSV
+              </Button>
+              <Button onClick={openCreateModal}>
+                <Plus className="w-4 h-4 mr-2" />
+                Adicionar Item
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4">
