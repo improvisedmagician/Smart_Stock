@@ -291,20 +291,32 @@ export default function Products() {
           <h1 className="text-2xl font-bold text-gray-900">Inventário de Produtos</h1>
           <p className="text-sm text-gray-500 mt-1">Gestão visual de estoque, catálogo e importação em lote.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={handleExportCsv} className="flex items-center gap-2" title="Exportar catálogo e saldo atual em CSV">
-            <Download className="w-4 h-4 text-emerald-600" />
-            Exportar CSV
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <Button 
+            variant="outline" 
+            onClick={handleExportCsv} 
+            className="flex-1 sm:flex-none justify-center flex items-center gap-2 text-xs sm:text-sm px-3 py-2 whitespace-nowrap" 
+            title="Exportar catálogo e saldo atual em CSV"
+          >
+            <Download className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Exportar CSV</span>
           </Button>
           {isGerente && (
             <>
-              <Button variant="outline" onClick={() => setIsImportModalOpen(true)} className="flex items-center gap-2">
-                <Upload className="w-4 h-4 text-primary" />
-                Importar CSV
+              <Button 
+                variant="outline" 
+                onClick={() => setIsImportModalOpen(true)} 
+                className="flex-1 sm:flex-none justify-center flex items-center gap-2 text-xs sm:text-sm px-3 py-2 whitespace-nowrap"
+              >
+                <Upload className="w-4 h-4 text-primary shrink-0" />
+                <span>Importar CSV</span>
               </Button>
-              <Button onClick={openCreateModal}>
-                <Plus className="w-4 h-4 mr-2" />
-                Adicionar Item
+              <Button 
+                onClick={openCreateModal}
+                className="w-full sm:w-auto justify-center flex items-center gap-2 text-xs sm:text-sm px-4 py-2 shadow-sm whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>Adicionar Item</span>
               </Button>
             </>
           )}
