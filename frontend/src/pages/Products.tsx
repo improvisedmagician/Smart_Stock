@@ -409,12 +409,21 @@ export default function Products() {
                     </td>
                     <td className="p-4 pr-6 text-right">
                       {isGerente ? (
-                        <div className="flex items-center justify-end gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                          <button onClick={() => openEditModal(p)} className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded border border-blue-200">
-                            <Edit2 size={12} /> Editar
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button 
+                            onClick={() => openEditModal(p)} 
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 shadow-2xs transition-colors cursor-pointer"
+                            title="Editar produto"
+                          >
+                            <Edit2 size={13} />
+                            <span>Editar</span>
                           </button>
-                          <button onClick={() => setDeleteProduct(p)} className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded border border-red-200">
-                            <Trash2 size={12} />
+                          <button 
+                            onClick={() => setDeleteProduct(p)} 
+                            className="inline-flex items-center justify-center p-1 text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 shadow-2xs transition-colors cursor-pointer"
+                            title="Excluir produto"
+                          >
+                            <Trash2 size={14} />
                           </button>
                         </div>
                       ) : <span className="text-gray-400 text-xs">Sem acesso</span>}
