@@ -420,10 +420,11 @@ export default function Products() {
                           </button>
                           <button 
                             onClick={() => setDeleteProduct(p)} 
-                            className="inline-flex items-center justify-center p-1 text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 shadow-2xs transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 shadow-2xs transition-colors cursor-pointer"
                             title="Excluir produto"
                           >
-                            <Trash2 size={14} />
+                            <Trash2 size={13} />
+                            <span>Apagar</span>
                           </button>
                         </div>
                       ) : <span className="text-gray-400 text-xs">Sem acesso</span>}
@@ -569,7 +570,7 @@ export default function Products() {
         onClose={() => setDeleteProduct(null)}
         onConfirm={confirmDelete}
         title="Excluir Produto"
-        message={`Tem certeza que deseja excluir o produto "${deleteProduct?.name}" (SKU: ${deleteProduct?.sku})? Esta ação não pode ser desfeita.`}
+        message={`Tem certeza que deseja excluir o produto "${deleteProduct?.name}" (SKU: ${deleteProduct?.sku})? Todos os lotes, movimentações e ordens associadas também serão removidos. Esta ação não pode ser desfeita.`}
         confirmText="Excluir Produto"
         loading={isDeleting}
         variant="danger"

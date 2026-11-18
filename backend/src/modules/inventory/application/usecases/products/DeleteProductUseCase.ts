@@ -1,4 +1,4 @@
-﻿import { ProductRepositoryPort } from '../../../domain/ports/ProductRepository.port';
+import { ProductRepositoryPort } from '../../../domain/ports/ProductRepository.port';
 import { AppError } from '../../../../../shared/errors/AppError';
 
 export class DeleteProductUseCase {
@@ -11,7 +11,7 @@ export class DeleteProductUseCase {
       await this.productRepo.delete(id);
     } catch (error: any) {
       if (error.message === 'FOREIGN_KEY_VIOLATION') {
-        throw new AppError('Não é possível excluir este produto pois existem Lotes ou Ordens de Compra vinculados a ele.', 400);
+        throw new AppError('Não foi possível excluir o produto devido a vínculos ativos de integridade no banco de dados.', 400);
       }
       throw error;
     }

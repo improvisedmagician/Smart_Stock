@@ -1,4 +1,4 @@
-﻿import { Pool } from "pg";
+import { Pool } from "pg";
 import { ProductRepositoryPort } from "../../domain/ports/ProductRepository.port";
 import { Product } from "../../domain/entities/Product";
 
@@ -37,13 +37,58 @@ export class PostgresProductRepository implements ProductRepositoryPort {
     return this.map(result.rows[0]);
   }
   async delete(id: string): Promise<void> {
+    const client = await this.pool.connect();
     try {
-      await this.pool.query("DELETE FROM Produto WHERE sku = $1", [id]);
+      await client.query("BEGIN");
+
+      // 1. Remover inspeções de qualidade dos lotes deste produto
+      await client.query(
+        "DELETE FROM inspecao_qualidade WHERE id_lote IN (SELECT id_lote FROM lote WHERE sku = $1)",
+        [id]
+      );
+
+      // 2. Remover itens de expedição dos lotes deste produto
+      await client.query(
+        "DELETE FROM item_expedicao WHERE id_lote IN (SELECT id_lote FROM lote WHERE sku = $1)",
+        [id]
+      );
+
+      // 3. Remover movimentações de estoque dos lotes deste produto
+      await client.query(
+        "DELETE FROM movimentacao_estoque WHERE id_lote IN (SELECT id_lote FROM lote WHERE sku = $1)",
+        [id]
+      );
+
+      // 4. Remover itens de ordem de compra deste produto
+      await client.query(
+        "DELETE FROM item_ordem_compra WHERE sku = $1 OR id_ordem IN (SELECT id_ordem FROM ordem_compra WHERE sku = $1)",
+        [id]
+      );
+
+      // 5. Remover ordens de compra deste produto
+      await client.query(
+        "DELETE FROM ordem_compra WHERE sku = $1",
+        [id]
+      );
+
+      // 6. Remover lotes deste produto
+      await client.query(
+        "DELETE FROM lote WHERE sku = $1",
+        [id]
+      );
+
+      // 7. Remover o produto
+      await client.query("DELETE FROM Produto WHERE sku = $1", [id]);
+
+      await client.query("COMMIT");
     } catch (error: any) {
+      await client.query("ROLLBACK");
       if (error.code === '23503') {
         throw new Error("FOREIGN_KEY_VIOLATION");
       }
       throw error;
+    } finally {
+      client.release();
     }
   }
   private map(row: any): Product {
