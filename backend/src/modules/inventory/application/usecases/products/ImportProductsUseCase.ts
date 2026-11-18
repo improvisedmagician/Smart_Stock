@@ -33,15 +33,31 @@ export class ImportProductsUseCase {
       throw new Error('O arquivo CSV deve conter um cabeçalho e pelo menos uma linha de dados.');
     }
 
-    // 3. Detectar delimitador (, ou ;)
-    const headerLine = lines[0];
-    const delimiter = headerLine.includes(';') ? ';' : ',';
+    // 3. Localizar linha de cabeçalho
+    let headerIndex = -1;
+    let delimiter = ',';
+    let headers: string[] = [];
 
-    const headers = this.parseCsvRow(headerLine, delimiter).map(h => 
-      h.toLowerCase()
-       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-       .replace(/[^a-z0-9]/g, '')
-    );
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.startsWith('#') || line.startsWith('//') || line.startsWith('---') || line.startsWith('===')) continue;
+      const currentDelimiter = line.includes(';') ? ';' : ',';
+      const parsed = this.parseCsvRow(line, currentDelimiter).map(h =>
+        h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')
+      );
+      const hasSku = parsed.some(h => ['sku', 'codigo', 'cod'].includes(h));
+      const hasName = parsed.some(h => ['name', 'nome', 'nomeproduto', 'produto', 'descricao'].includes(h));
+      if (hasSku && hasName) {
+        headerIndex = i;
+        delimiter = currentDelimiter;
+        headers = parsed;
+        break;
+      }
+    }
+
+    if (headerIndex === -1) {
+      throw new Error('O CSV deve conter ao menos as colunas "SKU" e "Nome" (ou "Produto").');
+    }
 
     // Mapeamento de índices de colunas
     const skuIndex = headers.findIndex(h => ['sku', 'codigo', 'cod'].includes(h));
@@ -50,10 +66,6 @@ export class ImportProductsUseCase {
     const unitIndex = headers.findIndex(h => ['unit', 'unidade', 'unidademedida', 'un'].includes(h));
     const stockIndex = headers.findIndex(h => ['safetystock', 'estoqueseguranca', 'estoqueminimo', 'seguranca'].includes(h));
     const supplierIndex = headers.findIndex(h => ['suppliercnpj', 'cnpj', 'cnpjfornecedor', 'fornecedor', 'supplier', 'supplierid', 'idfornecedor'].includes(h));
-
-    if (skuIndex === -1 || nameIndex === -1) {
-      throw new Error('O CSV deve conter ao menos as colunas "SKU" e "Nome" (ou "Produto").');
-    }
 
     // 4. Buscar fornecedores cadastrados para resolução de chave estrangeira
     let suppliers: any[] = [];
@@ -71,15 +83,46 @@ export class ImportProductsUseCase {
       errors: []
     };
 
+    let activeCategory = 'Geral';
+
     // 5. Processar cada linha de dados
-    for (let i = 1; i < lines.length; i++) {
+    for (let i = headerIndex + 1; i < lines.length; i++) {
       const rawLine = lines[i];
       const rowNum = i + 1; // 1-based considerando cabeçalho na linha 1
+
+      // Ignorar linhas vazias ou comentários
+      if (!rawLine || rawLine.startsWith('#') || rawLine.startsWith('//')) {
+        const catMatch = rawLine.match(/CATEGORIA:\s*([a-zA-Z0-9À-ÿ\s/&]+)/i);
+        if (catMatch && catMatch[1]) {
+          activeCategory = catMatch[1].replace(/[-_#;]/g, '').trim();
+        }
+        continue;
+      }
+
       const cols = this.parseCsvRow(rawLine, delimiter);
+      const nonEmptyCols = cols.filter(c => c && c.trim().length > 0);
+      if (nonEmptyCols.length === 0) continue;
+
+      const firstCol = (cols[skuIndex] || cols[0] || '').trim();
+
+      // Verificar se a linha é um título de categoria divisório
+      if (
+        firstCol.toUpperCase().includes('CATEGORIA:') ||
+        firstCol.startsWith('[') ||
+        firstCol.startsWith('---') ||
+        firstCol.startsWith('===') ||
+        (nonEmptyCols.length === 1 && !firstCol.toUpperCase().startsWith('SKU'))
+      ) {
+        const catMatch = firstCol.match(/CATEGORIA:\s*([a-zA-Z0-9À-ÿ\s/&]+)/i);
+        if (catMatch && catMatch[1]) {
+          activeCategory = catMatch[1].replace(/[\]\-_#;[]/g, '').trim();
+        }
+        continue; // Ignorar linha divisória de categoria
+      }
 
       const sku = (cols[skuIndex] || '').trim().toUpperCase();
       const name = (cols[nameIndex] || '').trim();
-      const category = catIndex !== -1 && cols[catIndex] ? cols[catIndex].trim() : 'Geral';
+      const category = (catIndex !== -1 && cols[catIndex] && cols[catIndex].trim()) ? cols[catIndex].trim() : activeCategory;
       const unit = unitIndex !== -1 && cols[unitIndex] ? cols[unitIndex].trim().toUpperCase() : 'UN';
       const rawStock = stockIndex !== -1 ? cols[stockIndex] : '0';
       const safetyStock = parseInt(String(rawStock).replace(/[^0-9]/g, ''), 10) || 0;

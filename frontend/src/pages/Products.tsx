@@ -10,6 +10,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
 import { productsApi, batchesApi, suppliersApi } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
+import { generateExcelTemplateBlob, fileToCsvText } from '../utils/excelTemplate';
 
 export default function Products() {
   const { isGerente } = useAuth();
@@ -102,7 +103,23 @@ export default function Products() {
     }
   };
 
-  // Funções de Importação CSV e Download de Modelo
+  // Funções de Importação CSV / Excel e Download de Modelo
+  const handleDownloadExcelTemplate = () => {
+    try {
+      const blob = generateExcelTemplateBlob();
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'modelo_importacao_produtos.xlsx');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast.success('Modelo Excel (.xlsx) dividido por categorias baixado!');
+    } catch (error) {
+      toast.error('Erro ao gerar modelo Excel');
+    }
+  };
+
   const handleDownloadTemplate = async () => {
     try {
       const res = await productsApi.downloadTemplateCsv();
@@ -113,7 +130,7 @@ export default function Products() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      toast.success('Modelo CSV baixado com sucesso!');
+      toast.success('Modelo CSV dividido por categorias baixado!');
     } catch (error) {
       toast.error('Erro ao baixar modelo de importação');
     }
@@ -138,23 +155,26 @@ export default function Products() {
     toast.success('Produtos exportados em CSV com sucesso!');
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.name.endsWith('.csv')) {
-      toast.error('Por favor, selecione um arquivo válido com extensão .csv');
+    const isCsv = file.name.endsWith('.csv');
+    const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
+
+    if (!isCsv && !isExcel) {
+      toast.error('Por favor, selecione um arquivo válido (.xlsx ou .csv)');
       return;
     }
 
     setCsvFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
+    try {
+      const text = await fileToCsvText(file);
       setCsvRawText(text);
       parsePreview(text);
-    };
-    reader.readAsText(file, 'UTF-8');
+    } catch (error) {
+      toast.error('Erro ao ler a planilha selecionada');
+    }
   };
 
   const parsePreview = (csvText: string) => {
@@ -169,10 +189,34 @@ export default function Products() {
       return;
     }
 
-    const delimiter = lines[0].includes(';') ? ';' : ',';
-    const headers = lines[0].split(delimiter).map(h => 
-      h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')
-    );
+    // 1. Localizar linha de cabeçalho
+    let headerIdx = -1;
+    let delimiter = ';';
+    let headers: string[] = [];
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (line.startsWith('#') || line.startsWith('//') || line.startsWith('---') || line.startsWith('===')) continue;
+      const currentDelimiter = line.includes(';') ? ';' : ',';
+      const parsed = line.split(currentDelimiter).map(h => 
+        h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')
+      );
+      if (
+        parsed.some(h => ['sku', 'codigo', 'cod'].includes(h)) && 
+        parsed.some(h => ['name', 'nome', 'nomeproduto', 'produto', 'descricao'].includes(h))
+      ) {
+        headerIdx = i;
+        delimiter = currentDelimiter;
+        headers = parsed;
+        break;
+      }
+    }
+
+    if (headerIdx === -1) {
+      setParsedPreview([]);
+      toast.error('Cabeçalho com colunas SKU e Nome não encontrado na planilha.');
+      return;
+    }
 
     const skuIdx = headers.findIndex(h => ['sku', 'codigo', 'cod'].includes(h));
     const nameIdx = headers.findIndex(h => ['name', 'nome', 'nomeproduto', 'produto', 'descricao'].includes(h));
@@ -182,18 +226,58 @@ export default function Products() {
     const supIdx = headers.findIndex(h => ['suppliercnpj', 'cnpj', 'cnpjfornecedor', 'fornecedor', 'supplier'].includes(h));
 
     const previewRows: any[] = [];
-    for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(delimiter).map(c => c.trim().replace(/^"|"$/g, ''));
-      const sku = skuIdx !== -1 ? cols[skuIdx] : cols[0];
-      const name = nameIdx !== -1 ? cols[nameIdx] : cols[1];
-      const category = catIdx !== -1 && cols[catIdx] ? cols[catIdx] : 'Geral';
-      const unit = unitIdx !== -1 && cols[unitIdx] ? cols[unitIdx] : 'UN';
-      const safetyStock = stockIdx !== -1 && cols[stockIdx] ? cols[stockIdx] : '0';
-      const supplier = supIdx !== -1 && cols[supIdx] ? cols[supIdx] : '-';
+    let currentCategory = 'Geral';
+
+    for (let i = headerIdx + 1; i < lines.length; i++) {
+      const rawLine = lines[i];
+      if (!rawLine) continue;
+
+      const cols = rawLine.split(delimiter).map(c => c.trim().replace(/^"|"$/g, ''));
+      const nonEmptyCols = cols.filter(c => c.length > 0);
+      if (nonEmptyCols.length === 0) continue;
+
+      const firstCol = (cols[skuIdx] || cols[0] || '').trim();
+
+      // Detectar linha de título/divisor de categoria
+      if (
+        rawLine.startsWith('#') ||
+        rawLine.startsWith('//') ||
+        firstCol.toUpperCase().includes('CATEGORIA:') ||
+        firstCol.startsWith('[') ||
+        firstCol.startsWith('---') ||
+        firstCol.startsWith('===') ||
+        (nonEmptyCols.length === 1 && !firstCol.toUpperCase().startsWith('SKU'))
+      ) {
+        const catMatch = rawLine.match(/CATEGORIA:\s*([a-zA-Z0-9À-ÿ\s/&]+)/i);
+        if (catMatch && catMatch[1]) {
+          currentCategory = catMatch[1].replace(/[\]\-_#;[]/g, '').trim();
+        }
+        previewRows.push({
+          row: i + 1,
+          isHeader: true,
+          categoryTitle: currentCategory,
+          sku: '',
+          name: '',
+          category: currentCategory,
+          unit: '',
+          safetyStock: '',
+          supplier: '',
+          isValid: true
+        });
+        continue;
+      }
+
+      const sku = (skuIdx !== -1 ? cols[skuIdx] : cols[0])?.trim().toUpperCase();
+      const name = (nameIdx !== -1 ? cols[nameIdx] : cols[1])?.trim();
+      const category = (catIdx !== -1 && cols[catIdx] && cols[catIdx].trim()) ? cols[catIdx].trim() : currentCategory;
+      const unit = (unitIdx !== -1 && cols[unitIdx] && cols[unitIdx].trim()) ? cols[unitIdx].trim().toUpperCase() : 'UN';
+      const safetyStock = stockIdx !== -1 && cols[stockIdx] ? cols[stockIdx].trim() : '0';
+      const supplier = supIdx !== -1 && cols[supIdx] ? cols[supIdx].trim() : '-';
 
       if (sku || name) {
         previewRows.push({
           row: i + 1,
+          isHeader: false,
           sku: sku || 'N/A',
           name: name || 'N/A',
           category,
@@ -464,46 +548,57 @@ export default function Products() {
         </form>
       </Modal>
 
-      {/* Modal de Importação de Produtos via CSV */}
-      <Modal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} title="Importar Lista de Produtos (CSV)">
+      {/* Modal de Importação de Produtos via Excel / CSV */}
+      <Modal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} title="Importar Lista de Produtos (Excel / CSV)">
         <div className="space-y-5">
           {/* Caixa de Ajuda / Download de Modelo */}
-          <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <FileSpreadsheet className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
+              <FileSpreadsheet className="w-5 h-5 text-emerald-600 mt-0.5 flex-shrink-0" />
               <div>
-                <p className="text-sm font-semibold text-blue-900">Modelo Oficial de Importação</p>
-                <p className="text-xs text-blue-700 mt-0.5">
-                  Baixe a planilha modelo (.csv) com o formato de colunas esperado para garantir importação sem falhas.
+                <p className="text-sm font-semibold text-emerald-950">Modelo Oficial Dividido por Categorias</p>
+                <p className="text-xs text-emerald-800 mt-0.5">
+                  Planilha organizada com títulos de seção divididos por categoria (Medicamentos, Hospitalar, Perecíveis e TI).
                 </p>
               </div>
             </div>
-            <button
-              onClick={handleDownloadTemplate}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-blue-700 text-xs font-semibold rounded-lg border border-blue-300 hover:bg-blue-50 shadow-sm transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Baixar Modelo CSV
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={handleDownloadExcelTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                title="Baixar planilha modelo no formato nativo do Microsoft Excel (.xlsx)"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Baixar Excel (.xlsx)
+              </button>
+              <button
+                onClick={handleDownloadTemplate}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-emerald-700 text-xs font-semibold rounded-lg border border-emerald-300 hover:bg-emerald-50 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                title="Baixar planilha modelo no formato CSV compatível com Excel"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Baixar CSV (.csv)
+              </button>
+            </div>
           </div>
 
           {/* Área de Seleção de Arquivo */}
           <div 
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-gray-300 hover:border-primary rounded-xl p-6 text-center cursor-pointer transition-colors bg-gray-50/50 hover:bg-blue-50/30"
+            className="border-2 border-dashed border-gray-300 hover:border-emerald-500 rounded-xl p-6 text-center cursor-pointer transition-colors bg-gray-50/50 hover:bg-emerald-50/20"
           >
             <input 
               ref={fileInputRef}
               type="file" 
-              accept=".csv" 
+              accept=".csv, .xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel" 
               onChange={handleFileChange} 
               className="hidden" 
             />
             <Upload className="w-8 h-8 text-gray-400 mx-auto mb-2" />
             <p className="text-sm font-medium text-gray-800">
-              {csvFileName ? `Arquivo selecionado: ${csvFileName}` : 'Clique para selecionar seu arquivo .CSV'}
+              {csvFileName ? `Arquivo selecionado: ${csvFileName}` : 'Clique para selecionar seu arquivo Excel (.xlsx) ou CSV (.csv)'}
             </p>
-            <p className="text-xs text-gray-500 mt-1">Suporta formato padrão separado por vírgula (,) ou ponto e vírgula (;)</p>
+            <p className="text-xs text-gray-500 mt-1">Aceita arquivos Excel (.xlsx) ou CSV com títulos de categoria e ponto e vírgula (;)</p>
           </div>
 
           {/* Pré-visualização dos Itens */}
@@ -511,13 +606,13 @@ export default function Products() {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Pré-visualização ({parsedPreview.length} itens encontrados)
+                  Pré-visualização ({parsedPreview.filter(r => !r.isHeader).length} produtos encontrados)
                 </span>
                 <span className="text-xs text-emerald-600 font-medium flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" /> Pronto para importar
                 </span>
               </div>
-              <div className="max-h-48 overflow-y-auto border border-gray-200 rounded-lg">
+              <div className="max-h-56 overflow-y-auto border border-gray-200 rounded-lg">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-gray-100 text-gray-600 sticky top-0">
                     <tr>
@@ -530,22 +625,32 @@ export default function Products() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {parsedPreview.slice(0, 15).map((row, i) => (
-                      <tr key={i} className="hover:bg-gray-50">
-                        <td className="p-2 pl-3 font-mono font-semibold text-gray-700">{row.sku}</td>
-                        <td className="p-2 text-gray-900">{row.name}</td>
-                        <td className="p-2 text-gray-500">{row.category}</td>
-                        <td className="p-2 text-gray-600">{row.unit}</td>
-                        <td className="p-2 text-gray-600">{row.safetyStock}</td>
-                        <td className="p-2 pr-3 text-gray-500 truncate max-w-[120px]">{row.supplier}</td>
-                      </tr>
+                    {parsedPreview.map((row, i) => (
+                      row.isHeader ? (
+                        <tr key={i} className="bg-emerald-50/90 border-y border-emerald-200">
+                          <td colSpan={6} className="py-1.5 px-3">
+                            <div className="flex items-center gap-2">
+                              <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+                              <span className="text-xs font-bold text-emerald-950 tracking-wide uppercase">
+                                {row.categoryTitle}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      ) : (
+                        <tr key={i} className="hover:bg-gray-50">
+                          <td className="p-2 pl-3 font-mono font-semibold text-gray-700">{row.sku}</td>
+                          <td className="p-2 text-gray-900">{row.name}</td>
+                          <td className="p-2 text-gray-500">{row.category}</td>
+                          <td className="p-2 text-gray-600">{row.unit}</td>
+                          <td className="p-2 text-gray-600">{row.safetyStock}</td>
+                          <td className="p-2 pr-3 text-gray-500 truncate max-w-[120px]">{row.supplier}</td>
+                        </tr>
+                      )
                     ))}
                   </tbody>
                 </table>
               </div>
-              {parsedPreview.length > 15 && (
-                <p className="text-[11px] text-gray-400 text-center">... e mais {parsedPreview.length - 15} produtos</p>
-              )}
             </div>
           )}
 
@@ -556,10 +661,10 @@ export default function Products() {
             </Button>
             <Button 
               onClick={handleConfirmImport} 
-              disabled={parsedPreview.length === 0 || isImporting}
+              disabled={parsedPreview.filter(r => !r.isHeader).length === 0 || isImporting}
               className="flex items-center gap-2"
             >
-              {isImporting ? 'Importando...' : `Confirmar e Importar (${parsedPreview.length})`}
+              {isImporting ? 'Importando...' : `Confirmar e Importar (${parsedPreview.filter(r => !r.isHeader).length})`}
             </Button>
           </div>
         </div>

@@ -146,4 +146,27 @@ SKU-OK,Produto Valido,Geral,UN,10`;
     expect(result.errors[0].row).toBe(2);
     expect(result.importedCount).toBe(1);
   });
+
+  it('deve processar CSV dividido por categorias com linhas de titulos e comentarios', async () => {
+    const csv = `# ======================================================
+# MODELO EXCEL COM TITULOS DE CATEGORIA
+# ======================================================
+SKU;Nome;Categoria;Unidade;Estoque_Seguranca;CNPJ_Fornecedor
+
+# --- CATEGORIA: MEDICAMENTOS ---
+SKU-MED-01;Dipirona Gotas 20ml;Medicamentos;FR;50;45123890000112
+SKU-MED-02;Paracetamol 750mg;Medicamentos;CX;40;45123890000112
+
+[ CATEGORIA: HOSPITALAR ]
+SKU-HOSP-01;Soro Fisiologico 500ml;Hospitalar;FR;100;45123890000112`;
+
+    mockProductRepo.findBySku.mockResolvedValue(null);
+
+    const result = await useCase.execute(csv);
+
+    expect(result.errors).toHaveLength(0);
+    expect(result.importedCount).toBe(3);
+    expect(result.totalProcessed).toBe(3);
+    expect(mockProductRepo.save).toHaveBeenCalledTimes(3);
+  });
 });

@@ -67,10 +67,32 @@ export class ProductController {
 
   getTemplateCsv(req: Request, res: Response) {
     const templateContent = '\uFEFF' + [
-      'sku,name,category,unit,safetyStock,supplierCnpj',
-      'SKU-MED-003,Dipirona Monoidratada 500mg,Medicamentos,CX,50,45123890000112',
-      'SKU-ALIM-003,Iogurte Probiotico Morango 170g,Pereciveis,FD,25,78901234000156',
-      'SKU-TECH-003,Leitor de Codigo de Barras USB,Equipamentos TI,UN,10,12345678000199'
+      '# ==============================================================================;',
+      '# MODELO OFICIAL DE IMPORTACAO - SMART STOCK WMS (EXCEL / CSV);',
+      '# Instrucoes: Preencha as colunas abaixo mantendo os nomes dos campos;',
+      '# Linhas de titulos de categoria (iniciadas por # ou [ ) organizam a planilha;',
+      '# ==============================================================================;',
+      'SKU;Nome;Categoria;Unidade;Estoque_Seguranca;CNPJ_Fornecedor',
+      '',
+      '# --- CATEGORIA: MEDICAMENTOS ---;;;;;',
+      'SKU-MED-001;Dipirona Monoidratada 500mg Gotas 20ml;Medicamentos;FR;50;45123890000112',
+      'SKU-MED-002;Paracetamol 750mg cx c/ 20 Comprimidos;Medicamentos;CX;40;45123890000112',
+      'SKU-MED-003;Amoxicilina + Clavulanato 500mg cx c/ 30;Medicamentos;CX;30;45123890000112',
+      '',
+      '# --- CATEGORIA: MATERIAL HOSPITALAR ---;;;;;',
+      'SKU-HOSP-001;Soro Fisiologico 0.9% 500ml Bolsa Sistema Fechado;Hospitalar;FR;100;33456789000101',
+      'SKU-HOSP-002;Luvas de Nitrilo Descartaveis Tam M cx c/ 100;Hospitalar;CX;80;33456789000101',
+      'SKU-HOSP-003;Seringa Descartavel 10ml com Agulha 25x7 cx c/ 100;Hospitalar;CX;120;33456789000101',
+      '',
+      '# --- CATEGORIA: PERECIVEIS & ALIMENTOS ---;;;;;',
+      'SKU-ALIM-001;Iogurte Probiotico Morango Bandeja 170g;Perecíveis / Frios;FD;25;78901234000156',
+      'SKU-ALIM-002;Queijo Mussarela Fatiado Pacote 500g;Perecíveis / Frios;KG;30;78901234000156',
+      'SKU-ALIM-003;Leite Pasteurizado Integral Garrafa 1L;Perecíveis / Lácteos;CX;50;78901234000156',
+      '',
+      '# --- CATEGORIA: EQUIPAMENTOS DE TI & LOGISTICA ---;;;;;',
+      'SKU-TECH-001;Coletor de Dados Android 2D Zebra TC21;Equipamentos TI;UN;5;12345678000199',
+      'SKU-TECH-002;Leitor de Codigo de Barras USB sem Fio;Equipamentos TI;UN;10;12345678000199',
+      'SKU-TECH-003;Bobina de Etiqueta Termica Adesiva 100x150mm;Suprimentos Logísticos;RL;40;12345678000199'
     ].join('\r\n');
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
