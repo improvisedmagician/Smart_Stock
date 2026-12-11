@@ -10,7 +10,7 @@ export const pgPool = new Pool({
   password: env.POSTGRES_PASSWORD,
   port: env.POSTGRES_PORT,
   ssl: useSsl ? { rejectUnauthorized: env.POSTGRES_SSL_REJECT_UNAUTHORIZED } : undefined,
-  max: 15,
+  max: process.env.VERCEL ? 5 : 15,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
 });

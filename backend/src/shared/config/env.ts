@@ -20,11 +20,26 @@ const JWT_REFRESH_SECRET =
   process.env.JWT_REFRESH_SECRET ||
   crypto.createHash('sha256').update(`refresh:${JWT_SECRET}`).digest('hex');
 
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:5173';
-const CORS_ORIGINS = (process.env.CORS_ORIGINS || FRONTEND_URL)
+const vercelDefaultUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+  : process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : '';
+
+const FRONTEND_URL = process.env.FRONTEND_URL || vercelDefaultUrl || 'http://localhost:5173';
+const rawCorsOrigins = (process.env.CORS_ORIGINS || FRONTEND_URL)
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+const vercelAutoOrigins = [
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+  process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : ''
+].filter(Boolean);
+
+const CORS_ORIGINS = Array.from(new Set([...rawCorsOrigins, ...vercelAutoOrigins]));
 
 const parsedPort = parseInt(process.env.PORT || process.env.BACKEND_PORT || '3001', 10);
 const parsedPgPort = parseInt(process.env.POSTGRES_PORT || '5432', 10);
