@@ -9,7 +9,10 @@ export class RabbitMQBroker implements MessageBrokerPort {
         persistent: true
       });
     } catch (err) {
-      console.warn(`[RabbitMQBroker] Falha ao publicar em ${exchange}:${routingKey} (offline fallback):`, (err as any)?.message || err);
+      console.warn(
+        `[RabbitMQBroker] Falha ao publicar em ${exchange}:${routingKey} (offline fallback):`,
+        (err as any)?.message || err
+      );
     }
   }
 
@@ -17,20 +20,27 @@ export class RabbitMQBroker implements MessageBrokerPort {
     try {
       const channel = rabbitMQManager.getChannel();
       await channel.consume(queue, async (msg) => {
-        if (msg) {
-          try {
-            const content = JSON.parse(msg.content.toString());
-            await handler(content);
-            channel.ack(msg);
-          } catch (err) {
-            console.error(`[RabbitMQBroker] Erro ao processar mensagem da fila ${queue}:`, err);
-            // Evita loop infinito de retry por mensagem corrompida
-            channel.nack(msg, false, false);
-          }
+        if (!msg) {
+          console.warn(`[RabbitMQBroker] Consumidor da fila ${queue} cancelado pelo broker.`);
+          return;
+        }
+        try {
+          const content = JSON.parse(msg.content.toString());
+          await handler(content);
+          channel.ack(msg);
+        } catch (err: any) {
+          const msgText = String(err?.message || err);
+          console.error(`[RabbitMQBroker] Erro ao processar mensagem da fila ${queue}:`, msgText);
+          // Reenfileira apenas em falha transitoria do CircuitBreaker, descartando payloads corrompidos
+          const isCircuitOpen = msgText.includes('Circuit Breaker is OPEN');
+          channel.nack(msg, false, isCircuitOpen);
         }
       });
     } catch (err) {
-      console.warn(`[RabbitMQBroker] Fila ${queue} indisponivel para consumo imediato:`, (err as any)?.message || err);
+      console.warn(
+        `[RabbitMQBroker] Fila ${queue} indisponivel para consumo imediato:`,
+        (err as any)?.message || err
+      );
     }
   }
 }

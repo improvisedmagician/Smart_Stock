@@ -10,6 +10,8 @@ on:
     - cron: '0 6 */2 * *'
   workflow_dispatch: # Permite disparar manualmente pelo painel do GitHub Actions a qualquer momento
 
+permissions: {}
+
 jobs:
   keep-alive:
     name: Ping Supabase PostgreSQL
@@ -29,6 +31,8 @@ jobs:
           PGDATABASE: ${{ secrets.POSTGRES_DB || 'postgres' }}
           PGUSER: ${{ secrets.POSTGRES_USER || 'postgres' }}
           PGPASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          PGSSLMODE: require
+          PGCONNECT_TIMEOUT: '15'
         run: |
           if [ -z "$PGPASSWORD" ]; then
             echo "::warning::Secret POSTGRES_PASSWORD nao configurada em Settings > Secrets and variables > Actions. Pulando execucao com seguranca."

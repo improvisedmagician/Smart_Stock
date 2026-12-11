@@ -1,10 +1,13 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
+import { AuthRequest } from '../../../../shared/middleware/auth.middleware';
+import { logAudit } from '../../../../shared/middleware/audit.middleware';
 import { CreateProductUseCase } from '../../application/usecases/products/CreateProductUseCase';
 import { ListProductsUseCase } from '../../application/usecases/products/ListProductsUseCase';
 import { GetProductUseCase } from '../../application/usecases/products/GetProductUseCase';
 import { UpdateProductUseCase } from '../../application/usecases/products/UpdateProductUseCase';
 import { DeleteProductUseCase } from '../../application/usecases/products/DeleteProductUseCase';
 import { ImportProductsUseCase } from '../../application/usecases/products/ImportProductsUseCase';
+import { AppError } from '../../../../shared/errors/AppError';
 
 export class ProductController {
   constructor(
@@ -16,56 +19,118 @@ export class ProductController {
     private importUseCase?: ImportProductsUseCase
   ) {}
 
-  async create(req: Request, res: Response, next: NextFunction) {
+  async create(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const product = await this.createUseCase.execute(req.body);
+      if (req.user) {
+        await logAudit({
+          userId: req.user.userId,
+          userName: req.user.name,
+          action: 'CREATE_PRODUCT',
+          entityType: 'Product',
+          entityId: product.sku,
+          newValue: product,
+          ipAddress: req.ip
+        });
+      }
       res.status(201).json(product);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async list(req: Request, res: Response, next: NextFunction) {
+  async list(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
-      const search = req.query.search as string;
+      const page = Math.max(1, parseInt(String(req.query.page ?? '1'), 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? '20'), 10) || 20));
+      const search = typeof req.query.search === 'string' ? req.query.search : undefined;
       const result = await this.listUseCase.execute(page, limit, search);
       res.json(result);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async getById(req: Request, res: Response, next: NextFunction) {
+  async getById(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const product = await this.getUseCase.execute(req.params.id);
+      const product = await this.getUseCase.execute(String(req.params.id));
       res.json(product);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async update(req: Request, res: Response, next: NextFunction) {
+  async update(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const product = await this.updateUseCase.execute(req.params.id, req.body);
+      const id = String(req.params.id);
+      const product = await this.updateUseCase.execute(id, req.body);
+      if (req.user) {
+        await logAudit({
+          userId: req.user.userId,
+          userName: req.user.name,
+          action: 'UPDATE_PRODUCT',
+          entityType: 'Product',
+          entityId: product.sku,
+          newValue: product,
+          ipAddress: req.ip
+        });
+      }
       res.json(product);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async delete(req: Request, res: Response, next: NextFunction) {
+  async delete(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      await this.deleteUseCase.execute(req.params.id);
+      const id = String(req.params.id);
+      await this.deleteUseCase.execute(id);
+      if (req.user) {
+        await logAudit({
+          userId: req.user.userId,
+          userName: req.user.name,
+          action: 'DELETE_PRODUCT',
+          entityType: 'Product',
+          entityId: id,
+          ipAddress: req.ip
+        });
+      }
       res.status(204).send();
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async importCsv(req: Request, res: Response, next: NextFunction) {
+  async importCsv(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!this.importUseCase) {
-        throw new Error('Serviço de importação não configurado.');
+        throw new AppError('Serviço de importação não configurado.', 501);
       }
       const csv = req.body?.csv || req.body?.content || (typeof req.body === 'string' ? req.body : '');
       const result = await this.importUseCase.execute(csv);
+      if (req.user) {
+        await logAudit({
+          userId: req.user.userId,
+          userName: req.user.name,
+          action: 'IMPORT_PRODUCTS',
+          entityType: 'Product',
+          entityId: 'bulk-import',
+          newValue: {
+            totalProcessed: result.totalProcessed,
+            importedCount: result.importedCount,
+            updatedCount: result.updatedCount,
+            errorsCount: result.errors.length
+          },
+          ipAddress: req.ip
+        });
+      }
       res.status(200).json(result);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  getTemplateCsv(req: Request, res: Response) {
+  getTemplateCsv(req: AuthRequest, res: Response) {
     const templateContent = '\uFEFF' + [
       '# ==============================================================================;',
       '# MODELO OFICIAL DE IMPORTACAO - SMART STOCK WMS (EXCEL / CSV);',

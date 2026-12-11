@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { validate as isUuid } from 'uuid';
 import { LoginUseCase } from '../../application/usecases/LoginUseCase';
 import { RegisterUseCase } from '../../application/usecases/RegisterUseCase';
 import { GetProfileUseCase } from '../../application/usecases/GetProfileUseCase';
@@ -23,8 +24,18 @@ export class AuthController {
 
   async login(req: Request, res: Response, next: NextFunction) {
     try {
-      const { email, password } = req.body;
-      const result = await this.loginUseCase.execute(email, password);
+      const body = req.body || {};
+      const result = await this.loginUseCase.execute(body.email, body.password);
+
+      await logAudit({
+        userId: result.user.id,
+        userName: result.user.name,
+        action: 'LOGIN',
+        entityType: 'USER',
+        entityId: result.user.id,
+        ipAddress: req.ip
+      });
+
       res.json(result);
     } catch (error) {
       next(error);
@@ -33,14 +44,21 @@ export class AuthController {
 
   async refreshToken(req: Request, res: Response, next: NextFunction) {
     try {
-      const { refreshToken } = req.body;
-      if (!refreshToken) {
+      const body = req.body || {};
+      const { refreshToken } = body;
+      if (!refreshToken || typeof refreshToken !== 'string') {
         return res.status(400).json({ error: 'Refresh token é obrigatório' });
+      }
+
+      if (tokenBlacklist.isRevoked(refreshToken)) {
+        return res.status(401).json({ error: 'Refresh token revogado. Faça login novamente.' });
       }
 
       let payload: any;
       try {
-        payload = jwt.verify(refreshToken, env.JWT_SECRET);
+        payload = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, {
+          algorithms: ['HS256']
+        });
       } catch (err) {
         return res.status(401).json({ error: 'Refresh token expirado ou inválido' });
       }
@@ -58,16 +76,20 @@ export class AuthController {
         return res.status(401).json({ error: 'Usuário não encontrado ou inativo' });
       }
 
+      // Rotaciona invalidando o refresh token recem-consumido pelo restante de seu TTL
+      const remainingMs = payload.exp ? Math.max(1000, payload.exp * 1000 - Date.now()) : undefined;
+      tokenBlacklist.revoke(refreshToken, remainingMs);
+
       const newToken = jwt.sign(
         { userId: user.id, email: user.email, role: user.role, name: user.name, tokenType: 'access' },
         env.JWT_SECRET,
-        { expiresIn: '1h' }
+        { algorithm: 'HS256', expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
       );
 
       const newRefreshToken = jwt.sign(
         { userId: user.id, tokenType: 'refresh' },
-        env.JWT_SECRET,
-        { expiresIn: '7d' }
+        env.JWT_REFRESH_SECRET,
+        { algorithm: 'HS256', expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
       );
 
       res.json({
@@ -82,7 +104,22 @@ export class AuthController {
 
   async register(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await this.registerUseCase.execute(req.body);
+      const body = req.body || {};
+      const result = await this.registerUseCase.execute(body);
+
+      const authReq = req as AuthRequest;
+      if (authReq.user) {
+        await logAudit({
+          userId: authReq.user.userId,
+          userName: authReq.user.name || 'Gerente',
+          action: 'CREATE_USER',
+          entityType: 'USER',
+          entityId: result.id,
+          newValue: { email: result.email, role: result.role },
+          ipAddress: req.ip
+        });
+      }
+
       res.status(201).json(result);
     } catch (error) {
       next(error);
@@ -113,7 +150,8 @@ export class AuthController {
       if (!this.oauthLoginUseCase) {
         return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
       }
-      const result = await this.oauthLoginUseCase.authorize(req.body);
+      const body = req.body || {};
+      const result = await this.oauthLoginUseCase.authorize(body);
       res.json(result);
     } catch (error) {
       next(error);
@@ -125,10 +163,12 @@ export class AuthController {
       if (!this.oauthLoginUseCase) {
         return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
       }
-      const { code, provider } = req.body;
+      const body = req.body || {};
+      const { code, provider, redirectUri } = body;
       const result = await this.oauthLoginUseCase.execute({
         code,
         provider: provider || 'openid-connect',
+        redirectUri,
         email: ''
       });
       res.json(result);
@@ -142,7 +182,7 @@ export class AuthController {
       if (!this.oauthLoginUseCase) {
         return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
       }
-      const state = (req.query.state as string) || 'google';
+      const state = typeof req.query.state === 'string' && req.query.state ? req.query.state : 'google';
       const result = this.oauthLoginUseCase.getGoogleAuthUrl(state);
       res.json(result);
     } catch (error) {
@@ -153,9 +193,8 @@ export class AuthController {
   async getOAuthProviders(req: Request, res: Response) {
     res.json({
       providers: [
-        { id: 'google', name: 'Google Workspace', type: 'OAuth2/OpenID Connect', authUrl: '/api/auth/oauth/google' },
-        { id: 'keycloak', name: 'Keycloak SSO', type: 'OpenID Connect', authUrl: '/api/auth/oauth/keycloak' },
-        { id: 'github', name: 'GitHub Enterprise', type: 'OAuth2', authUrl: '/api/auth/oauth/github' }
+        { id: 'google', name: 'Google Workspace', type: 'OAuth2/OpenID Connect', authUrl: '/api/auth/oauth/google/url' },
+        { id: 'openid-connect', name: 'Smart Stock IdP', type: 'OpenID Connect', authUrl: '/api/auth/oauth/authorize' }
       ]
     });
   }
@@ -165,15 +204,20 @@ export class AuthController {
       if (!this.userRepository) {
         return res.status(500).json({ error: 'Repositório de usuários não injetado' });
       }
-      const { id } = req.params;
-      const { role } = req.body;
+      const id = String(req.params.id);
+      if (!isUuid(id)) {
+        return res.status(400).json({ error: 'ID de usuário inválido' });
+      }
+      const body = req.body || {};
+      const { role } = body;
       if (!role || !['OPERADOR', 'GERENTE'].includes(role)) {
         return res.status(400).json({ error: 'Perfil inválido. Escolha OPERADOR ou GERENTE.' });
       }
 
       const updatedUser = await this.userRepository.approveUser(id, role);
+      const { passwordHash: _removed, ...safeUser } = updatedUser;
 
-      const authReq = req as any;
+      const authReq = req as AuthRequest;
       if (authReq.user) {
         await logAudit({
           userId: authReq.user.userId,
@@ -181,11 +225,12 @@ export class AuthController {
           action: 'APPROVE_USER',
           entityType: 'USER',
           entityId: id,
-          newValue: { role, active: true }
+          newValue: { role, active: true },
+          ipAddress: req.ip
         });
       }
 
-      res.json({ message: 'Usuário aprovado com sucesso!', user: updatedUser });
+      res.json({ message: 'Usuário aprovado com sucesso!', user: safeUser });
     } catch (error) {
       next(error);
     }
@@ -196,17 +241,40 @@ export class AuthController {
       if (!this.userRepository) {
         return res.status(500).json({ error: 'Repositório de usuários não injetado' });
       }
-      const { id } = req.params;
+      const id = String(req.params.id);
+      if (!isUuid(id)) {
+        return res.status(400).json({ error: 'ID de usuário inválido' });
+      }
+
+      const authReq = req as AuthRequest;
+      if (authReq.user && authReq.user.userId === id) {
+        return res.status(400).json({ error: 'Não é possível excluir sua própria conta de usuário.' });
+      }
+
+      const targetUser = await this.userRepository.findById(id);
+      if (!targetUser) {
+        return res.status(404).json({ error: 'Usuário não encontrado.' });
+      }
+
+      if (targetUser.active && targetUser.role === 'GERENTE') {
+        const allUsers = await this.userRepository.findAll();
+        const activeManagers = allUsers.filter((u) => u.active && u.role === 'GERENTE');
+        if (activeManagers.length <= 1) {
+          return res.status(400).json({ error: 'Não é possível remover o último gerente ativo do sistema.' });
+        }
+      }
+
       await this.userRepository.delete(id);
 
-      const authReq = req as any;
       if (authReq.user) {
         await logAudit({
           userId: authReq.user.userId,
           userName: authReq.user.name || 'Gerente',
           action: 'REJECT_USER',
           entityType: 'USER',
-          entityId: id
+          entityId: id,
+          oldValue: { email: targetUser.email, role: targetUser.role },
+          ipAddress: req.ip
         });
       }
 
@@ -221,16 +289,36 @@ export class AuthController {
       const authHeader = req.headers.authorization;
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.split(' ')[1];
-        tokenBlacklist.revoke(token);
+        if (token) {
+          try {
+            const decoded: any = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] });
+            if (decoded && decoded.exp) {
+              const ttl = decoded.exp * 1000 - Date.now();
+              if (ttl > 0) tokenBlacklist.revoke(token, ttl);
+            }
+          } catch {
+            // Token invalido/expirado nao precisa ser armazenado em memoria
+          }
+        }
       }
-      const { refreshToken } = req.body;
-      if (refreshToken) {
-        tokenBlacklist.revoke(refreshToken);
+
+      const body = req.body || {};
+      const { refreshToken } = body;
+      if (refreshToken && typeof refreshToken === 'string') {
+        try {
+          const decoded: any = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET, { algorithms: ['HS256'] });
+          if (decoded && decoded.exp) {
+            const ttl = decoded.exp * 1000 - Date.now();
+            if (ttl > 0) tokenBlacklist.revoke(refreshToken, ttl);
+          }
+        } catch {
+          // Refresh token invalido/expirado nao precisa ser armazenado em memoria
+        }
       }
+
       res.json({ message: 'Logout realizado com sucesso. Sessão e tokens revogados.' });
     } catch (error) {
       next(error);
     }
   }
 }
-

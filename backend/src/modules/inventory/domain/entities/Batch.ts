@@ -3,7 +3,7 @@ export interface Batch {
   productId: string;
   batchNumber: string;
   manufactureDate: Date;
-  expiryDate: Date;
+  expiryDate: Date | null;
   initialQuantity: number;
   currentQuantity: number;
   status: 'DISPONIVEL' | 'ESGOTADO' | 'VENCIDO' | 'QUARENTENA' | 'REPROVADO';
@@ -14,8 +14,8 @@ export interface Batch {
 export interface BatchAllocation {
   batchId: string;
   batchNumber: string;
-  expiryDate: Date;
+  expiryDate: Date | null;
   quantityToPick: number;
-  expirationDate?: string | Date;
+  expirationDate?: string | Date | null;
   quantity?: number;
 }

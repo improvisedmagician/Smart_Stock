@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
-import { Package, Truck, ShoppingCart, AlertTriangle, Clock, PlayCircle, Download, CheckCircle2, TrendingDown } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Package, Truck, ShoppingCart, AlertTriangle, Clock, PlayCircle, Download, CheckCircle2, TrendingDown, RefreshCw } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { dashboardApi } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
+import { toArray, formatLocalDate } from '../utils/dates';
 import { Skeleton } from '../components/ui/Skeleton';
 import toast from 'react-hot-toast';
 
@@ -12,32 +13,60 @@ export default function Dashboard() {
   const [trend, setTrend] = useState<any[]>([]);
   const [losses, setLosses] = useState<any[]>([]);
   const [days, setDays] = useState(30);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [runningJob, setRunningJob] = useState(false);
 
-  const loadAll = (d = days) => {
-    Promise.all([
-      dashboardApi.getMetrics(),
-      dashboardApi.getExpiringBatches(d),
-      dashboardApi.getTrend(),
-      dashboardApi.getLosses()
-    ]).then(([mRes, eRes, tRes, lRes]) => {
+  const loadCoreData = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    try {
+      const [mRes, tRes, lRes] = await Promise.all([
+        dashboardApi.getMetrics(),
+        dashboardApi.getTrend(),
+        dashboardApi.getLosses()
+      ]);
       setMetrics(mRes.data);
-      setExpiring(eRes.data);
-      setTrend(tRes.data);
-      setLosses(lRes.data);
-    }).catch(() => {
+      setTrend(toArray(tRes.data));
+      setLosses(toArray(lRes.data));
+    } catch {
+      setError(true);
       toast.error('Erro ao carregar dados do dashboard');
-    });
-  };
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  useEffect(() => { loadAll(days); }, [days]);
+  useEffect(() => {
+    loadCoreData();
+  }, [loadCoreData]);
+
+  useEffect(() => {
+    let cancelled = false;
+    dashboardApi.getExpiringBatches(days)
+      .then((eRes) => {
+        if (!cancelled) {
+          setExpiring(toArray(eRes.data));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          toast.error('Erro ao carregar lotes a vencer');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [days]);
 
   const handleRunJob = async () => {
     setRunningJob(true);
     try {
       const res = await dashboardApi.runExpirationJob();
       toast.success(res.data.message || 'Job executado!');
-      loadAll();
+      await loadCoreData();
+      const eRes = await dashboardApi.getExpiringBatches(days);
+      setExpiring(toArray(eRes.data));
     } catch {
       toast.error('Erro ao executar o job de vencimento');
     } finally {
@@ -45,7 +74,7 @@ export default function Dashboard() {
     }
   };
 
-  if (!metrics) {
+  if (loading && !metrics) {
     return (
       <div className="space-y-6">
         <div className="flex justify-between items-center">
@@ -80,6 +109,27 @@ export default function Dashboard() {
     );
   }
 
+  if (error && !metrics) {
+    return (
+      <div className="bg-white p-8 rounded-xl shadow-sm border border-red-200 text-center space-y-4">
+        <AlertTriangle className="w-10 h-10 text-red-500 mx-auto" />
+        <div>
+          <h2 className="text-lg font-bold text-gray-900">Não foi possível carregar o Dashboard</h2>
+          <p className="text-sm text-gray-500 mt-1">Verifique a conexão com o servidor e tente novamente.</p>
+        </div>
+        <button
+          onClick={loadCoreData}
+          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-primary text-white rounded-lg hover:bg-blue-700 transition-colors"
+        >
+          <RefreshCw size={16} />
+          Tentar Novamente
+        </button>
+      </div>
+    );
+  }
+
+  if (!metrics) return null;
+
   const stats = [
     { label: 'Total Produtos', value: metrics.totalProducts || 0, icon: Package, color: 'text-blue-600', bg: 'bg-blue-100' },
     { label: 'Fornecedores Ativos', value: metrics.totalSuppliers || 0, icon: Truck, color: 'text-emerald-600', bg: 'bg-emerald-100' },
@@ -92,7 +142,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
           <p className="text-sm text-gray-500 mt-1">Visão geral do estoque e indicadores de performance.</p>
@@ -193,7 +243,7 @@ export default function Dashboard() {
                 Categoria: l.categoria,
                 'Lotes Perdidos': l.lotesPerdidos,
                 'Unidades Perdidas': l.unidadesPerdidas,
-                'Último Vencimento': l.ultimoVencimento ? new Date(l.ultimoVencimento).toLocaleDateString('pt-BR') : ''
+                'Último Vencimento': l.ultimoVencimento ? formatLocalDate(l.ultimoVencimento) : ''
               })))}
               className="flex items-center gap-2 px-3 py-1.5 text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition-colors"
             >
@@ -207,34 +257,36 @@ export default function Dashboard() {
             <span>Nenhuma perda por vencimento registrada.</span>
           </div>
         ) : (
-          <table className="w-full text-sm text-left">
-            <thead className="bg-gray-50 text-xs uppercase text-gray-500 tracking-wider">
-              <tr>
-                <th className="px-6 py-3">Produto</th>
-                <th className="px-6 py-3">Categoria</th>
-                <th className="px-6 py-3">Lotes Perdidos</th>
-                <th className="px-6 py-3">Unidades Perdidas</th>
-                <th className="px-6 py-3">Último Vencimento</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {losses.map((l: any, i: number) => (
-                <tr key={i} className="hover:bg-red-50/30 transition-colors">
-                  <td className="px-6 py-3 font-medium text-gray-900">{l.produto}</td>
-                  <td className="px-6 py-3 text-gray-600">{l.categoria}</td>
-                  <td className="px-6 py-3">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-700">
-                      {l.lotesPerdidos} lote(s)
-                    </span>
-                  </td>
-                  <td className="px-6 py-3 font-semibold text-red-600">{l.unidadesPerdidas} un.</td>
-                  <td className="px-6 py-3 text-gray-600">
-                    {l.ultimoVencimento ? new Date(l.ultimoVencimento).toLocaleDateString('pt-BR') : '—'}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-gray-50 text-xs uppercase text-gray-500 tracking-wider">
+                <tr>
+                  <th className="px-6 py-3">Produto</th>
+                  <th className="px-6 py-3">Categoria</th>
+                  <th className="px-6 py-3">Lotes Perdidos</th>
+                  <th className="px-6 py-3">Unidades Perdidas</th>
+                  <th className="px-6 py-3">Último Vencimento</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {losses.map((l: any, i: number) => (
+                  <tr key={i} className="hover:bg-red-50/30 transition-colors">
+                    <td className="px-6 py-3 font-medium text-gray-900">{l.produto}</td>
+                    <td className="px-6 py-3 text-gray-600">{l.categoria}</td>
+                    <td className="px-6 py-3">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-700">
+                        {l.lotesPerdidos} lote(s)
+                      </span>
+                    </td>
+                    <td className="px-6 py-3 font-semibold text-red-600">{l.unidadesPerdidas} un.</td>
+                    <td className="px-6 py-3 text-gray-600">
+                      {l.ultimoVencimento ? formatLocalDate(l.ultimoVencimento) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

@@ -1,4 +1,8 @@
-﻿import { Request, Response, NextFunction } from 'express';
+﻿import { Response, NextFunction } from 'express';
+import { validate as isUuid } from 'uuid';
+import { AuthRequest } from '../../../../shared/middleware/auth.middleware';
+import { AppError } from '../../../../shared/errors/AppError';
+import { logAudit } from '../../../../shared/middleware/audit.middleware';
 import { CreateSupplierUseCase } from '../../application/usecases/suppliers/CreateSupplierUseCase';
 import { ListSuppliersUseCase } from '../../application/usecases/suppliers/ListSuppliersUseCase';
 import { GetSupplierUseCase, UpdateSupplierUseCase } from '../../application/usecases/suppliers/SupplierUseCases';
@@ -13,40 +17,94 @@ export class SupplierController {
     private deleteUseCase: DeleteSupplierUseCase
   ) {}
 
-  async create(req: Request, res: Response, next: NextFunction) {
+  async create(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const supplier = await this.createUseCase.execute(req.body);
+      if (req.user) {
+        await logAudit({
+          userId: req.user.userId,
+          userName: req.user.name,
+          action: 'CREATE_SUPPLIER',
+          entityType: 'Supplier',
+          entityId: supplier.id,
+          newValue: supplier,
+          ipAddress: req.ip
+        });
+      }
       res.status(201).json(supplier);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async list(req: Request, res: Response, next: NextFunction) {
+  async list(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 20;
+      const page = Math.max(1, parseInt(String(req.query.page ?? '1'), 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit ?? '20'), 10) || 20));
       const result = await this.listUseCase.execute(page, limit);
       res.json(result);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async get(req: Request, res: Response, next: NextFunction) {
+  async get(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const supplier = await this.getUseCase.execute(req.params.id);
+      const id = String(req.params.id);
+      if (!isUuid(id)) {
+        throw new AppError('ID do fornecedor inválido', 400);
+      }
+      const supplier = await this.getUseCase.execute(id);
       res.json(supplier);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async update(req: Request, res: Response, next: NextFunction) {
+  async update(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const supplier = await this.updateUseCase.execute(req.params.id, req.body);
+      const id = String(req.params.id);
+      if (!isUuid(id)) {
+        throw new AppError('ID do fornecedor inválido', 400);
+      }
+      const supplier = await this.updateUseCase.execute(id, req.body);
+      if (req.user) {
+        await logAudit({
+          userId: req.user.userId,
+          userName: req.user.name,
+          action: 'UPDATE_SUPPLIER',
+          entityType: 'Supplier',
+          entityId: supplier.id,
+          newValue: supplier,
+          ipAddress: req.ip
+        });
+      }
       res.json(supplier);
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 
-  async delete(req: Request, res: Response, next: NextFunction) {
+  async delete(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      await this.deleteUseCase.execute(req.params.id);
+      const id = String(req.params.id);
+      if (!isUuid(id)) {
+        throw new AppError('ID do fornecedor inválido', 400);
+      }
+      await this.deleteUseCase.execute(id);
+      if (req.user) {
+        await logAudit({
+          userId: req.user.userId,
+          userName: req.user.name,
+          action: 'DELETE_SUPPLIER',
+          entityType: 'Supplier',
+          entityId: id,
+          ipAddress: req.ip
+        });
+      }
       res.status(204).send();
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   }
 }

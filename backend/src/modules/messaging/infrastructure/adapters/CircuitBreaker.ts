@@ -2,6 +2,7 @@ export class CircuitBreaker {
   private state: 'CLOSED' | 'OPEN' | 'HALF_OPEN' = 'CLOSED';
   private failureCount = 0;
   private nextAttempt = 0;
+  private halfOpenInFlight = false;
   private readonly threshold = 3;
   private readonly timeout = 10000;
 
@@ -14,6 +15,13 @@ export class CircuitBreaker {
       }
     }
 
+    if (this.state === 'HALF_OPEN') {
+      if (this.halfOpenInFlight) {
+        throw new Error('Circuit Breaker is OPEN');
+      }
+      this.halfOpenInFlight = true;
+    }
+
     try {
       const result = await action();
       this.reset();
@@ -21,12 +29,14 @@ export class CircuitBreaker {
     } catch (e) {
       this.recordFailure();
       throw e;
+    } finally {
+      this.halfOpenInFlight = false;
     }
   }
 
   private recordFailure() {
     this.failureCount++;
-    if (this.failureCount >= this.threshold) {
+    if (this.state === 'HALF_OPEN' || this.failureCount >= this.threshold) {
       this.state = 'OPEN';
       this.nextAttempt = Date.now() + this.timeout;
     }

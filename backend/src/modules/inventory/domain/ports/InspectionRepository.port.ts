@@ -5,4 +5,10 @@ export interface InspectionRepositoryPort {
   findById(id: string): Promise<QualityInspection | null>;
   findByBatchId(batchId: string): Promise<QualityInspection[]>;
   save(inspection: Partial<QualityInspection>): Promise<QualityInspection>;
+  executeInspectionAtomic?(data: {
+    batchId: string;
+    inspectorId: string;
+    approved: boolean;
+    notes?: string;
+  }): Promise<{ inspection: QualityInspection; oldStatus: string; newStatus: string }>;
 }

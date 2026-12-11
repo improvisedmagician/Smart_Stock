@@ -14,20 +14,33 @@ export class CreateLocationUseCase {
   constructor(private locationRepo: LocationRepositoryPort) {}
 
   async execute(data: { aisle: string; shelf: string; description?: string }): Promise<Location> {
-    if (!data.aisle || !data.aisle.trim()) {
+    if (!data || !data.aisle || !data.aisle.trim()) {
       throw new AppError('O corredor (aisle) é obrigatório', 400);
+    }
+    const aisle = data.aisle.trim();
+    if (aisle.length > 20) {
+      throw new AppError('Corredor deve ter no máximo 20 caracteres', 400);
     }
     if (!data.shelf || !data.shelf.trim()) {
       throw new AppError('A prateleira (shelf) é obrigatória', 400);
     }
-    const existing = await this.locationRepo.findByAisleAndShelf(data.aisle.trim(), data.shelf.trim());
+    const shelf = data.shelf.trim();
+    if (shelf.length > 20) {
+      throw new AppError('Prateleira deve ter no máximo 20 caracteres', 400);
+    }
+    const description = data.description?.trim();
+    if (description && description.length > 150) {
+      throw new AppError('Descrição deve ter no máximo 150 caracteres', 400);
+    }
+
+    const existing = await this.locationRepo.findByAisleAndShelf(aisle, shelf);
     if (existing) {
       throw new AppError('Já existe uma localização para este corredor e prateleira', 409);
     }
     return this.locationRepo.save({
-      aisle: data.aisle.trim(),
-      shelf: data.shelf.trim(),
-      description: data.description?.trim()
+      aisle,
+      shelf,
+      description
     });
   }
 }

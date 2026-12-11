@@ -1,13 +1,25 @@
-require('dotenv').config();
+const path = require('path');
+const dotenv = require('dotenv');
+dotenv.config({ path: path.resolve(__dirname, '.env') });
+dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 const { Pool } = require('pg');
 
+const requiredEnv = ['POSTGRES_HOST', 'POSTGRES_USER', 'POSTGRES_PASSWORD'];
+const missingEnv = requiredEnv.filter((key) => !process.env[key]);
+if (missingEnv.length > 0) {
+  console.error(`Erro: variaveis de ambiente obrigatorias ausentes (${missingEnv.join(', ')}). Configure o arquivo .env em backend/.env.`);
+  process.exit(1);
+}
+
+const useSsl = process.env.POSTGRES_SSL === 'true' || process.env.POSTGRES_HOST.includes('supabase');
+
 const pool = new Pool({
-  host: process.env.POSTGRES_HOST || 'aws-0-sa-east-1.pooler.supabase.com',
+  host: process.env.POSTGRES_HOST,
   port: parseInt(process.env.POSTGRES_PORT || '6543', 10),
   database: process.env.POSTGRES_DB || 'postgres',
-  user: process.env.POSTGRES_USER || 'postgres.secvimcyoqqwpkrcznwi',
-  password: process.env.POSTGRES_PASSWORD || '7NPvzALpWy2qFJE2',
-  ssl: process.env.POSTGRES_SSL === 'true' ? { rejectUnauthorized: false } : false
+  user: process.env.POSTGRES_USER,
+  password: process.env.POSTGRES_PASSWORD,
+  ssl: useSsl ? { rejectUnauthorized: process.env.POSTGRES_SSL_REJECT_UNAUTHORIZED === 'true' } : false
 });
 
 async function main() {
@@ -60,6 +72,7 @@ async function main() {
     console.log('========================================================================');
   } catch (err) {
     console.error('Erro ao conectar ao banco:', err.message);
+    process.exitCode = 1;
   } finally {
     await pool.end();
   }

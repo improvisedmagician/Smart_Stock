@@ -5,20 +5,36 @@ import { Boxes, Package } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { productsApi, batchesApi } from '../services/api';
 import { formatUnit } from '../utils/units';
+import { toArray, parseLocalDate } from '../utils/dates';
+
+const NON_PERISHABLE_CATEGORY_RE = /(eletr|tecnolog|inform|hardware|equipament|ferrament|m[oó]ve|acess[oó]r|vestu|papelaria|perif[eé]ric)/i;
 
 export default function Inbound() {
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [noExpiry, setNoExpiry] = useState(false);
+  const [expirationDate, setExpirationDate] = useState('');
 
   useEffect(() => {
     productsApi.list()
-      .then(res => setProducts(res.data?.data ?? res.data ?? []))
+      .then(res => setProducts(toArray(res.data)))
       .catch(() => toast.error('Erro ao carregar produtos'));
   }, []);
 
   const selectedProduct = products.find(p => p.id === selectedProductId || p.sku === selectedProductId);
   const unitInfo = formatUnit(selectedProduct?.unit);
+
+  const handleProductChange = (newId: string) => {
+    setSelectedProductId(newId);
+    const prod = products.find(p => p.id === newId || p.sku === newId);
+    const cat = String(prod?.category ?? prod?.categoria ?? '');
+    const isNonPerishable = NON_PERISHABLE_CATEGORY_RE.test(cat);
+    setNoExpiry(isNonPerishable);
+    if (isNonPerishable) {
+      setExpirationDate('');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,28 +42,56 @@ export default function Inbound() {
     const data: any = Object.fromEntries(formData.entries());
     const qty = Number(data.quantity);
 
-    if (!qty || qty <= 0) {
-      toast.error('A quantidade informada deve ser maior que zero.');
+    if (!Number.isInteger(qty) || qty <= 0) {
+      toast.error('A quantidade informada deve ser um número inteiro maior que zero.');
       return;
     }
 
-    if (new Date(data.expirationDate) <= new Date(data.manufacturingDate)) {
-      toast.error('A data de validade deve ser posterior à data de fabricação.');
+    const mfgDate = parseLocalDate(data.manufacturingDate);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    if (!mfgDate) {
+      toast.error('Data de fabricação inválida.');
       return;
+    }
+
+    let finalExpiry: string | null = null;
+    if (!noExpiry) {
+      const expDate = parseLocalDate(expirationDate);
+      if (!expDate) {
+        toast.error('Informe uma data de validade válida ou marque como produto não perecível.');
+        return;
+      }
+      if (expDate < today) {
+        toast.error('Não é possível registrar entrada de um lote já vencido.');
+        return;
+      }
+      if (expDate <= mfgDate) {
+        toast.error('A data de validade deve ser posterior à data de fabricação.');
+        return;
+      }
+      finalExpiry = expirationDate;
     }
 
     setLoading(true);
     try {
-      await batchesApi.register({
-        ...data,
+      const res = await batchesApi.register({
+        productId: data.productId,
+        batchNumber: String(data.batchNumber).trim(),
         initialQuantity: qty,
-        quantity: qty,
-        expiryDate: data.expirationDate,
-        manufactureDate: data.manufacturingDate
+        manufactureDate: data.manufacturingDate,
+        expiryDate: finalExpiry
       });
-      toast.success(`Entrada registrada com sucesso (${qty} ${unitInfo.acronym})!`);
+      if (res.data?.status === 'QUARENTENA') {
+        toast(`Entrada registrada (${qty} ${unitInfo.acronym}). Lote colocado em QUARENTENA (vencimento próximo) e aguarda liberação na Inspeção de Qualidade.`, { duration: 6000 });
+      } else {
+        toast.success(`Entrada registrada com sucesso (${qty} ${unitInfo.acronym})!`);
+      }
       (e.target as HTMLFormElement).reset();
       setSelectedProductId('');
+      setNoExpiry(false);
+      setExpirationDate('');
     } catch (error: any) {
       toast.error(error.response?.data?.error || 'Erro ao registrar entrada');
     } finally {
@@ -73,7 +117,7 @@ export default function Inbound() {
                 name="productId" 
                 required 
                 value={selectedProductId}
-                onChange={e => setSelectedProductId(e.target.value)}
+                onChange={e => handleProductChange(e.target.value)}
                 className="w-full p-2.5 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm bg-white"
               >
                 <option value="">Selecione um produto...</option>
@@ -136,8 +180,33 @@ export default function Inbound() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-gray-800 mb-1">Data de Validade</label>
-              <input name="expirationDate" type="date" required className="w-full p-2.5 border border-gray-300 rounded-xl focus:ring-primary text-sm" />
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-sm font-semibold text-gray-800">
+                  Data de Validade {noExpiry && <span className="text-xs font-normal text-slate-500">(Opcional)</span>}
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={noExpiry}
+                    onChange={e => {
+                      const checked = e.target.checked;
+                      setNoExpiry(checked);
+                      if (checked) setExpirationDate('');
+                    }}
+                    className="rounded border-gray-300 text-primary focus:ring-primary"
+                  />
+                  Não perecível (sem validade)
+                </label>
+              </div>
+              <input
+                name="expirationDate"
+                type="date"
+                value={expirationDate}
+                onChange={e => setExpirationDate(e.target.value)}
+                required={!noExpiry}
+                disabled={noExpiry}
+                className={`w-full p-2.5 border border-gray-300 rounded-xl focus:ring-primary text-sm ${noExpiry ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : ''}`}
+              />
             </div>
           </div>
 

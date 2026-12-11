@@ -8,7 +8,12 @@ export class LoginUseCase {
   constructor(private userRepository: UserRepositoryPort) {}
 
   async execute(email: string, password: string): Promise<{ token: string; refreshToken: string; user: any }> {
-    const user = await this.userRepository.findByEmail(email);
+    if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
+      throw new AppError('E-mail e senha são obrigatórios', 400);
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await this.userRepository.findByEmail(normalizedEmail);
     if (!user || !user.active) {
       throw new AppError('Credenciais inválidas', 401);
     }
@@ -18,18 +23,18 @@ export class LoginUseCase {
       throw new AppError('Credenciais inválidas', 401);
     }
 
-    // Access Token (1 hora de duração para segurança ativa)
+    // Access Token (curta duracao para seguranca ativa)
     const token = jwt.sign(
       { userId: user.id, email: user.email, role: user.role, name: user.name, tokenType: 'access' },
       env.JWT_SECRET,
-      { expiresIn: '1h' }
+      { algorithm: 'HS256', expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
-    // Refresh Token (7 dias para renovação contínua da sessão)
+    // Refresh Token (segredo distinto para renovacao continua da sessao)
     const refreshToken = jwt.sign(
       { userId: user.id, tokenType: 'refresh' },
-      env.JWT_SECRET,
-      { expiresIn: '7d' }
+      env.JWT_REFRESH_SECRET,
+      { algorithm: 'HS256', expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
     const { passwordHash, ...userWithoutPassword } = user;

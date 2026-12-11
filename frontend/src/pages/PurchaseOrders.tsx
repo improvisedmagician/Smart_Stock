@@ -12,11 +12,22 @@ import {
   CheckCircle2, 
   Trash2, 
   Inbox, 
-  Clock 
+  Clock,
+  Ban
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { purchaseOrdersApi, productsApi, suppliersApi, batchesApi } from '../services/api';
+import { purchaseOrdersApi, productsApi, suppliersApi } from '../services/api';
 import { formatUnit } from '../utils/units';
+import { toArray, formatLocalDate, parseLocalDate } from '../utils/dates';
+
+function formatLocalDateInput(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+const NON_PERISHABLE_CATEGORY_RE = /(eletr[oô]nic|tecnolog|inform[aá]tic|hardware|equipament|ferrament|m[oó]ve|eletrodom[eé]stic|acess[oó]rio|pe[cç]a|perif[eé]ric|vestu[aá]rio|papelaria|escrit[oó]rio)/i;
 
 export default function PurchaseOrders() {
   const [orders, setOrders] = useState<any[]>([]);
@@ -24,6 +35,7 @@ export default function PurchaseOrders() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [deleteOrderId, setDeleteOrderId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -34,6 +46,7 @@ export default function PurchaseOrders() {
   const [receiveQuantity, setReceiveQuantity] = useState(1);
   const [receiveMfgDate, setReceiveMfgDate] = useState('');
   const [receiveExpDate, setReceiveExpDate] = useState('');
+  const [receiveNoExpiry, setReceiveNoExpiry] = useState(false);
   const [receivingLoading, setReceivingLoading] = useState(false);
 
   // Form de criação manual
@@ -41,27 +54,37 @@ export default function PurchaseOrders() {
   const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState('');
 
-  const loadData = async () => {
+  const loadData = async (showSpinner = false) => {
+    if (showSpinner) setRefreshing(true);
     try {
       const [ordRes, prodRes, supRes] = await Promise.allSettled([
         purchaseOrdersApi.list(),
         productsApi.list(),
         suppliersApi.list()
       ]);
+      let hasError = false;
       if (ordRes.status === 'fulfilled') {
-        const d = ordRes.value.data;
-        setOrders(d?.data || (Array.isArray(d) ? d : []));
+        setOrders(toArray(ordRes.value.data));
+      } else {
+        hasError = true;
       }
       if (prodRes.status === 'fulfilled') {
-        const d = prodRes.value.data;
-        setProducts(d?.data || (Array.isArray(d) ? d : []));
+        setProducts(toArray(prodRes.value.data));
+      } else {
+        hasError = true;
       }
       if (supRes.status === 'fulfilled') {
-        const d = supRes.value.data;
-        setSuppliers(d?.data || (Array.isArray(d) ? d : []));
+        setSuppliers(toArray(supRes.value.data));
+      } else {
+        hasError = true;
+      }
+      if (hasError) {
+        toast.error('Alguns dados do painel de compras falharam ao carregar');
       }
     } catch {
       toast.error('Erro ao carregar dados do painel de compras');
+    } finally {
+      if (showSpinner) setRefreshing(false);
     }
   };
 
@@ -139,38 +162,62 @@ export default function PurchaseOrders() {
 
   // Abrir modal de recebimento com dados pré-preenchidos
   const openReceiveModal = (order: any) => {
-    const today = new Date().toISOString().split('T')[0];
-    const nextYear = new Date();
-    nextYear.setFullYear(nextYear.getFullYear() + 1);
-    const expDate = nextYear.toISOString().split('T')[0];
+    const todayDate = new Date();
+    const today = formatLocalDateInput(todayDate);
+    const nextYear = new Date(todayDate.getFullYear() + 1, todayDate.getMonth(), todayDate.getDate());
+    const expDate = formatLocalDateInput(nextYear);
+    const prod = productMap[order.productId];
+    const cat = String(prod?.category || prod?.categoria || '');
+    const isNonPerishable = NON_PERISHABLE_CATEGORY_RE.test(cat);
 
     setOrderToReceive(order);
     setReceiveBatchNumber(`LOT-PO-${order.id.slice(0, 6).toUpperCase()}`);
     setReceiveQuantity(order.quantity);
     setReceiveMfgDate(today);
-    setReceiveExpDate(expDate);
+    setReceiveNoExpiry(isNonPerishable);
+    setReceiveExpDate(isNonPerishable ? '' : expDate);
   };
 
-  // Confirmar recebimento físico e geração do lote no estoque
+  // Confirmar recebimento físico e geração atômica do lote no estoque
   const handleConfirmReceive = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orderToReceive) return;
-    setReceivingLoading(true);
 
+    const qty = Number(receiveQuantity);
+    if (!Number.isInteger(qty) || qty <= 0) {
+      toast.error('A quantidade recebida deve ser um número inteiro maior que zero.');
+      return;
+    }
+
+    const mfgDate = parseLocalDate(receiveMfgDate);
+    const expDate = receiveNoExpiry ? null : parseLocalDate(receiveExpDate);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    if (!mfgDate) {
+      toast.error('Informe uma data de fabricação válida.');
+      return;
+    }
+
+    if (!receiveNoExpiry && (!expDate || expDate < today || expDate <= mfgDate)) {
+      toast.error('A data de validade deve ser válida, futura e posterior à data de fabricação.');
+      return;
+    }
+
+    setReceivingLoading(true);
     try {
-      // 1. Cadastrar o lote correspondente no estoque físico
-      await batchesApi.register({
-        productId: orderToReceive.productId,
-        batchNumber: receiveBatchNumber,
-        quantity: Number(receiveQuantity),
-        manufacturingDate: receiveMfgDate,
-        expirationDate: receiveExpDate
+      const res = await purchaseOrdersApi.receive(orderToReceive.id, {
+        batchNumber: receiveBatchNumber.trim(),
+        quantity: qty,
+        manufactureDate: receiveMfgDate,
+        expirationDate: receiveNoExpiry ? null : receiveExpDate
       });
 
-      // 2. Atualizar a ordem para ENTREGUE no banco
-      await purchaseOrdersApi.updateStatus(orderToReceive.id, 'ENTREGUE');
-
-      toast.success(`Lote ${receiveBatchNumber} cadastrado e ordem PO-${orderToReceive.id.split('-')[0]} finalizada com sucesso!`);
+      if (res.data?.batch?.status === 'QUARENTENA') {
+        toast(`Lote ${receiveBatchNumber.trim()} recebido em QUARENTENA (validade próxima) e ordem PO-${orderToReceive.id.split('-')[0]} concluída.`, { duration: 6000 });
+      } else {
+        toast.success(`Lote ${receiveBatchNumber.trim()} cadastrado e ordem PO-${orderToReceive.id.split('-')[0]} finalizada com sucesso!`);
+      }
       setOrderToReceive(null);
       await loadData();
     } catch (err: any) {
@@ -194,7 +241,7 @@ export default function PurchaseOrders() {
     return (
       <div 
         key={order.id} 
-        className="bg-white p-4 rounded-xl shadow-xs border border-slate-200 hover:shadow-md transition-all flex flex-col gap-3 group"
+        className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 hover:shadow-md transition-all flex flex-col gap-3 group"
       >
         <div className="flex justify-between items-start">
           <div>
@@ -202,7 +249,7 @@ export default function PurchaseOrders() {
               PO-{order.id.split('-')[0]}
             </span>
             <span className="text-[10px] text-slate-400">
-              {new Date(order.createdAt).toLocaleDateString('pt-BR')}
+              {formatLocalDate(order.createdAt)}
             </span>
           </div>
           {getPriorityBadge(order.quantity)}
@@ -239,11 +286,20 @@ export default function PurchaseOrders() {
                 type="button"
                 onClick={() => updateStatus(order.id, 'CONFIRMADA')}
                 disabled={isBusy}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer disabled:opacity-50"
                 title="Mover para Processamento com Fornecedor"
               >
                 <RefreshCw size={13} className={isBusy ? 'animate-spin' : ''} />
                 Processar
+              </button>
+              <button
+                type="button"
+                onClick={() => updateStatus(order.id, 'CANCELADA')}
+                disabled={isBusy}
+                className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                title="Cancelar Ordem"
+              >
+                <Ban size={14} />
               </button>
               <button
                 type="button"
@@ -263,7 +319,7 @@ export default function PurchaseOrders() {
                 type="button"
                 onClick={() => openReceiveModal(order)}
                 disabled={isBusy}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer disabled:opacity-50"
                 title="Confirmar recebimento físico e registrar lote"
               >
                 <Inbox size={13} />
@@ -287,15 +343,6 @@ export default function PurchaseOrders() {
                 <CheckCircle2 size={14} />
                 Entregue e Finalizada
               </span>
-              <button
-                type="button"
-                onClick={() => setDeleteOrderId(order.id)}
-                disabled={isBusy}
-                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
-                title="Excluir Ordem Finalizada"
-              >
-                <Trash2 size={14} />
-              </button>
             </div>
           )}
         </div>
@@ -306,6 +353,7 @@ export default function PurchaseOrders() {
   const pending = orders.filter(o => o.status === 'PENDENTE');
   const processing = orders.filter(o => o.status === 'ENVIADA' || o.status === 'CONFIRMADA');
   const completed = orders.filter(o => o.status === 'ENTREGUE' || o.status === 'CONCLUIDA');
+  const otherOrders = orders.filter(o => o.status === 'CANCELADA' || o.status === 'FALHA');
 
   return (
     <div className="space-y-6 flex flex-col min-h-[calc(100vh-140px)]">
@@ -318,8 +366,8 @@ export default function PurchaseOrders() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={loadData}>
-            <RefreshCw className="w-4 h-4 mr-2" />
+          <Button variant="outline" onClick={() => loadData(true)} disabled={refreshing}>
+            <RefreshCw className={`w-4 h-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
             Atualizar
           </Button>
           <Button onClick={() => setIsModalOpen(true)}>
@@ -333,7 +381,7 @@ export default function PurchaseOrders() {
       <div className="flex-1 overflow-x-auto pb-4">
         <div className="flex gap-6 h-full min-w-[960px]">
           {/* COLUNA: PENDENTES */}
-          <div className="flex-1 bg-slate-50/80 rounded-2xl p-4 flex flex-col border border-slate-200 shadow-2xs">
+          <div className="flex-1 bg-slate-50/80 rounded-2xl p-4 flex flex-col border border-slate-200 shadow-sm">
             <div className="flex justify-between items-center mb-4 px-1">
               <h2 className="font-bold text-slate-800 flex items-center gap-2 text-sm uppercase tracking-wide">
                 <AlertCircle size={17} className="text-amber-500" />
@@ -354,7 +402,7 @@ export default function PurchaseOrders() {
           </div>
 
           {/* COLUNA: EM PROCESSAMENTO */}
-          <div className="flex-1 bg-blue-50/40 rounded-2xl p-4 flex flex-col border border-blue-200/80 shadow-2xs">
+          <div className="flex-1 bg-blue-50/40 rounded-2xl p-4 flex flex-col border border-blue-200/80 shadow-sm">
             <div className="flex justify-between items-center mb-4 px-1">
               <h2 className="font-bold text-blue-900 flex items-center gap-2 text-sm uppercase tracking-wide">
                 <RefreshCw size={17} className="text-blue-500" />
@@ -375,7 +423,7 @@ export default function PurchaseOrders() {
           </div>
 
           {/* COLUNA: CONCLUÍDAS */}
-          <div className="flex-1 bg-emerald-50/40 rounded-2xl p-4 flex flex-col border border-emerald-200/80 shadow-2xs">
+          <div className="flex-1 bg-emerald-50/40 rounded-2xl p-4 flex flex-col border border-emerald-200/80 shadow-sm">
             <div className="flex justify-between items-center mb-4 px-1">
               <h2 className="font-bold text-emerald-900 flex items-center gap-2 text-sm uppercase tracking-wide">
                 <CheckCircle2 size={17} className="text-emerald-500" />
@@ -396,6 +444,50 @@ export default function PurchaseOrders() {
           </div>
         </div>
       </div>
+
+      {/* Ordens Canceladas ou com Falha */}
+      {otherOrders.length > 0 && (
+        <div className="bg-white rounded-2xl p-5 border border-rose-200 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-slate-800 text-sm uppercase tracking-wide flex items-center gap-2">
+              <Ban size={16} className="text-rose-500" />
+              Ordens Canceladas ou com Falha ({otherOrders.length})
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {otherOrders.map((order) => {
+              const prod = productMap[order.productId];
+              const pUnit = formatUnit(prod?.unit);
+              const isBusy = actionLoading === order.id;
+              return (
+                <div key={order.id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono font-bold text-slate-700">PO-{order.id.split('-')[0]}</span>
+                      <Badge variant="danger">{order.status}</Badge>
+                    </div>
+                    <p className="text-sm font-semibold text-slate-900 truncate mt-1">
+                      {prod?.name || order.productId}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {order.quantity} {pUnit.acronym} • {formatLocalDate(order.createdAt)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteOrderId(order.id)}
+                    disabled={isBusy}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Excluir Ordem"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Modal: Nova Ordem Manual */}
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Nova Ordem de Compra Manual">
@@ -503,13 +595,29 @@ export default function PurchaseOrders() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1">Data de Validade</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-sm font-semibold text-slate-800">Data de Validade</label>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={receiveNoExpiry}
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        setReceiveNoExpiry(checked);
+                        if (checked) setReceiveExpDate('');
+                      }}
+                      className="rounded border-gray-300 text-primary focus:ring-primary"
+                    />
+                    Sem validade
+                  </label>
+                </div>
                 <input 
                   type="date" 
-                  value={receiveExpDate} 
+                  value={receiveNoExpiry ? '' : receiveExpDate} 
                   onChange={e => setReceiveExpDate(e.target.value)} 
-                  required 
-                  className="w-full p-2.5 border border-gray-300 rounded-xl text-sm"
+                  required={!receiveNoExpiry}
+                  disabled={receiveNoExpiry}
+                  className={`w-full p-2.5 border border-gray-300 rounded-xl text-sm ${receiveNoExpiry ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : ''}`}
                 />
               </div>
             </div>

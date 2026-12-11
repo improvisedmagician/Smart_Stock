@@ -49,4 +49,17 @@ describe('RegisterBatchUseCase', () => {
 
     expect(result.status).toBe('QUARENTENA');
   });
+
+  it('deve registrar o lote como DISPONIVEL com expiryDate null para produtos nao pereciveis', async () => {
+    const result = await useCase.execute({
+      productId: 'prod-eletronico',
+      batchNumber: 'L-ELET-001',
+      initialQuantity: 50,
+      manufactureDate: new Date(),
+      expiryDate: null
+    }, 'user-1', 'Admin');
+
+    expect(result.status).toBe('DISPONIVEL');
+    expect(result.expiryDate).toBeNull();
+  });
 });

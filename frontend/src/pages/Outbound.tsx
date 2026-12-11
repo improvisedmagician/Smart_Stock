@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Boxes, Package, Calculator } from 'lucide-
 import toast from 'react-hot-toast';
 import { productsApi, batchesApi } from '../services/api';
 import { formatUnit } from '../utils/units';
+import { toArray, formatLocalDate, isDateExpired } from '../utils/dates';
 
 export default function Outbound() {
   const [step, setStep] = useState(1);
@@ -25,7 +26,7 @@ export default function Outbound() {
 
   useEffect(() => {
     productsApi.list()
-      .then(res => setProducts(res.data?.data ?? res.data ?? []))
+      .then(res => setProducts(toArray(res.data)))
       .catch(() => toast.error('Erro ao carregar produtos'));
   }, []);
 
@@ -39,15 +40,15 @@ export default function Outbound() {
       return;
     }
 
+    let cancelled = false;
     setLoadingStock(true);
     batchesApi.list(selectedProductId)
       .then(res => {
-        const rawBatches = res.data?.data ?? res.data ?? [];
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        if (cancelled) return;
+        const rawBatches = toArray(res.data);
 
         const validBatches = rawBatches.filter((b: any) =>
-          b.status === 'DISPONIVEL' && new Date(b.expiryDate ?? b.expiry_date) >= today
+          b.status === 'DISPONIVEL' && !isDateExpired(b.expiryDate ?? b.expiry_date)
         );
 
         const total = validBatches.reduce((acc: number, b: any) =>
@@ -56,8 +57,16 @@ export default function Outbound() {
 
         setAvailableStock(total);
       })
-      .catch(() => setAvailableStock(null))
-      .finally(() => setLoadingStock(false));
+      .catch(() => {
+        if (!cancelled) setAvailableStock(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingStock(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedProductId]);
 
   const handleApplyConversion = () => {
@@ -74,13 +83,14 @@ export default function Outbound() {
 
   const handleCalculate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProductId || Number(quantity) <= 0) {
-      toast.error('Informe o produto e a quantidade desejada');
+    const requestedQty = Number(quantity);
+    if (!selectedProductId || !Number.isInteger(requestedQty) || requestedQty <= 0) {
+      toast.error('Informe o produto e uma quantidade inteira positiva');
       return;
     }
 
-    if (availableStock !== null && Number(quantity) > availableStock) {
-      toast.error(`Quantidade solicitada (${quantity} ${unitInfo.acronym}) excede o estoque disponível (${availableStock} ${unitInfo.acronym})`);
+    if (availableStock !== null && requestedQty > availableStock) {
+      toast.error(`Quantidade solicitada (${requestedQty} ${unitInfo.acronym}) excede o estoque disponível (${availableStock} ${unitInfo.acronym})`);
       return;
     }
 
@@ -88,11 +98,15 @@ export default function Outbound() {
     try {
       const response = await batchesApi.previewExpedition({
         productId: selectedProductId,
-        quantity: Number(quantity)
+        quantity: requestedQty
       });
       const allocs = response.data?.allocations ?? [];
-      if (allocs.length === 0) {
-        toast.error('Nenhum lote disponível para atender a quantidade solicitada');
+      const totalAllocated = allocs.reduce(
+        (acc: number, curr: any) => acc + (curr.quantityToPick ?? curr.quantity ?? 0),
+        0
+      );
+      if (allocs.length === 0 || totalAllocated < requestedQty) {
+        toast.error('Estoque disponível insuficiente para atender integralmente a quantidade solicitada');
         return;
       }
       setAllocations(allocs);
@@ -168,7 +182,7 @@ export default function Outbound() {
 
             {/* Painel Informativo de Agrupamento Logístico e Estoque */}
             {selectedProduct && (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 animate-in fade-in">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     {unitInfo.isGrouped ? (
@@ -287,7 +301,7 @@ export default function Outbound() {
                             <button
                               type="button"
                               onClick={handleApplyConversion}
-                              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-xs transition-colors cursor-pointer"
+                              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
                             >
                               Aplicar na Solicitação
                             </button>
@@ -333,7 +347,7 @@ export default function Outbound() {
         </div>
       ) : (
         /* Passo 2: Alocação FEFO */
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4">
+        <div className="space-y-6">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
             <div className="p-5 border-b border-gray-100 bg-gray-50/70 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
               <div>
@@ -364,7 +378,7 @@ export default function Outbound() {
                 <tbody className="divide-y divide-gray-100">
                   {allocations.map((alloc, i) => {
                     const expiry = alloc.expiryDate ?? alloc.expirationDate;
-                    const formattedDate = expiry ? new Date(expiry).toLocaleDateString('pt-BR') : '—';
+                    const formattedDate = formatLocalDate(expiry);
                     const qty = alloc.quantityToPick ?? alloc.quantity ?? 0;
                     return (
                       <tr key={i} className="hover:bg-blue-50/20 transition-colors">
@@ -377,7 +391,11 @@ export default function Outbound() {
                           {alloc.batchNumber}
                         </td>
                         <td className="p-4">
-                          <Badge variant="warning">{formattedDate}</Badge>
+                          {expiry ? (
+                            <Badge variant="warning">{formattedDate}</Badge>
+                          ) : (
+                            <Badge variant="neutral">Sem validade</Badge>
+                          )}
                         </td>
                         <td className="p-4 pr-6 text-right font-bold text-primary text-base">
                           {qty} <span className="text-xs font-normal text-gray-500">{unitInfo.acronym}</span>

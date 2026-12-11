@@ -11,7 +11,7 @@ let failedQueue: Array<{
 }> = [];
 
 const processQueue = (error: any, token: string | null = null) => {
-  failedQueue.forEach(prom => {
+  failedQueue.forEach((prom) => {
     if (error) {
       prom.reject(error);
     } else {
@@ -21,9 +21,35 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = [];
 };
 
+const PUBLIC_OR_LOGOUT_AUTH_PATHS = [
+  '/auth/refresh',
+  '/auth/login',
+  '/auth/logout',
+  '/auth/oauth',
+];
+
+const isExcludedFromRefresh = (url?: string) => {
+  if (!url) return false;
+  return PUBLIC_OR_LOGOUT_AUTH_PATHS.some((path) => url.includes(path));
+};
+
+const clearAuthStorageAndRedirect = () => {
+  localStorage.removeItem('token');
+  localStorage.removeItem('refreshToken');
+  localStorage.removeItem('user');
+  delete api.defaults.headers.common['Authorization'];
+  if (
+    window.location.pathname !== '/login' &&
+    !window.location.pathname.startsWith('/sso') &&
+    !window.location.pathname.startsWith('/oauth')
+  ) {
+    window.location.href = '/login';
+  }
+};
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
-  if (token) {
+  if (token && !config.headers?.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
@@ -37,12 +63,9 @@ api.interceptors.response.use(
     return response;
   },
   async (error) => {
-    const originalRequest = error.config;
+    const originalRequest = error?.config;
 
-    if (
-      originalRequest?.url?.includes('/auth/refresh') ||
-      originalRequest?.url?.includes('/auth/login')
-    ) {
+    if (!originalRequest || isExcludedFromRefresh(originalRequest.url)) {
       return Promise.reject(error);
     }
 
@@ -50,20 +73,12 @@ api.interceptors.response.use(
       const refreshToken = localStorage.getItem('refreshToken');
 
       if (!refreshToken) {
-        if (
-          window.location.pathname !== '/login' &&
-          !window.location.pathname.startsWith('/sso') &&
-          !window.location.pathname.startsWith('/oauth')
-        ) {
-          localStorage.removeItem('token');
-          localStorage.removeItem('refreshToken');
-          localStorage.removeItem('user');
-          window.location.href = '/login';
-        }
+        clearAuthStorageAndRedirect();
         return Promise.reject(error);
       }
 
       if (isRefreshing) {
+        originalRequest._retry = true;
         return new Promise<string>((resolve, reject) => {
           failedQueue.push({ resolve, reject });
         })
@@ -89,23 +104,16 @@ api.interceptors.response.use(
           localStorage.setItem('user', JSON.stringify(user));
         }
 
-        api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
-        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        window.dispatchEvent(
+          new CustomEvent('auth:refreshed', { detail: { token: newToken, user } })
+        );
 
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
         processQueue(null, newToken);
         return api(originalRequest);
       } catch (refreshErr) {
         processQueue(refreshErr, null);
-        localStorage.removeItem('token');
-        localStorage.removeItem('refreshToken');
-        localStorage.removeItem('user');
-        if (
-          window.location.pathname !== '/login' &&
-          !window.location.pathname.startsWith('/sso') &&
-          !window.location.pathname.startsWith('/oauth')
-        ) {
-          window.location.href = '/login';
-        }
+        clearAuthStorageAndRedirect();
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;
@@ -117,9 +125,15 @@ api.interceptors.response.use(
 );
 
 export const auditApi = { list: () => api.get('/audit') };
+
 export const authApi = {
   login: (data: any) => api.post('/auth/login', data),
-  logout: (refreshToken?: string) => api.post('/auth/logout', { refreshToken }),
+  logout: (refreshToken?: string, accessToken?: string) =>
+    api.post(
+      '/auth/logout',
+      { refreshToken },
+      accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : undefined
+    ),
   refreshToken: (refreshToken: string) => api.post('/auth/refresh', { refreshToken }),
   oauthLogin: (data: any) => api.post('/auth/oauth', data),
   oauthAuthorize: (data: any) => api.post('/auth/oauth/authorize', data),
@@ -127,10 +141,11 @@ export const authApi = {
   getGoogleAuthUrl: (state?: string) => api.get('/auth/oauth/google/url', { params: { state } }),
   getOAuthProviders: () => api.get('/auth/oauth/providers'),
   getProfile: () => api.get('/auth/profile'),
-  register: (data: any) => api.post('/auth/register', data),
-  listUsers: () => api.get('/auth/users'),
-  approveUser: (id: string, role: string) => api.patch(`/users/${id}/approve`, { role }),
-  deleteUser: (id: string) => api.delete(`/users/${id}`),
+  register: (data: any) => api.post('/users', data),
+  listUsers: () => api.get('/users'),
+  approveUser: (id: string, role: string) =>
+    api.patch(`/users/${encodeURIComponent(id)}/approve`, { role }),
+  deleteUser: (id: string) => api.delete(`/users/${encodeURIComponent(id)}`),
 };
 
 export const reportsApi = {
@@ -139,19 +154,21 @@ export const reportsApi = {
 };
 
 export const productsApi = {
-  list: () => api.get('/products'),
+  list: (params?: { page?: number; limit?: number; search?: string }) =>
+    api.get('/products', { params: { limit: 100, ...params } }),
   create: (data: any) => api.post('/products', data),
-  update: (id: string, data: any) => api.put(`/products/${id}`, data),
-  delete: (id: string) => api.delete(`/products/${id}`),
+  update: (id: string, data: any) => api.put(`/products/${encodeURIComponent(id)}`, data),
+  delete: (id: string) => api.delete(`/products/${encodeURIComponent(id)}`),
   downloadTemplateCsv: () => api.get('/products/template-csv', { responseType: 'blob' }),
   importCsv: (csv: string) => api.post('/products/import-csv', { csv }),
 };
 
 export const suppliersApi = {
-  list: () => api.get('/suppliers'),
+  list: (params?: { page?: number; limit?: number }) =>
+    api.get('/suppliers', { params: { limit: 100, ...params } }),
   create: (data: any) => api.post('/suppliers', data),
-  update: (id: string, data: any) => api.put(`/suppliers/${id}`, data),
-  delete: (id: string) => api.delete(`/suppliers/${id}`),
+  update: (id: string, data: any) => api.put(`/suppliers/${encodeURIComponent(id)}`, data),
+  delete: (id: string) => api.delete(`/suppliers/${encodeURIComponent(id)}`),
 };
 
 export const batchesApi = {
@@ -164,25 +181,25 @@ export const batchesApi = {
 export const categoriesApi = {
   list: () => api.get('/categories'),
   create: (data: any) => api.post('/categories', data),
-  delete: (id: number) => api.delete(`/categories/${id}`),
+  delete: (id: number) => api.delete(`/categories/${encodeURIComponent(String(id))}`),
 };
 
 export const locationsApi = {
   list: () => api.get('/locations'),
   create: (data: any) => api.post('/locations', data),
-  delete: (id: string) => api.delete(`/locations/${id}`),
+  delete: (id: string) => api.delete(`/locations/${encodeURIComponent(id)}`),
 };
 
 export const carriersApi = {
   list: () => api.get('/carriers'),
   create: (data: any) => api.post('/carriers', data),
-  delete: (id: string) => api.delete(`/carriers/${id}`),
+  delete: (id: string) => api.delete(`/carriers/${encodeURIComponent(id)}`),
 };
 
 export const clientsApi = {
   list: () => api.get('/clients'),
   create: (data: any) => api.post('/clients', data),
-  delete: (id: string) => api.delete(`/clients/${id}`),
+  delete: (id: string) => api.delete(`/clients/${encodeURIComponent(id)}`),
 };
 
 export const inspectionsApi = {
@@ -196,19 +213,24 @@ export const movementsApi = {
 };
 
 export const purchaseOrdersApi = {
-  list: () => api.get('/purchase-orders'),
+  list: (params?: { page?: number; limit?: number; status?: string }) =>
+    api.get('/purchase-orders', { params: { limit: 100, ...params } }),
   create: (data: any) => api.post('/purchase-orders', data),
-  updateStatus: (id: string, status: string) => api.patch(`/purchase-orders/${id}/status`, { status }),
-  delete: (id: string) => api.delete(`/purchase-orders/${id}`),
+  updateStatus: (id: string, status: string) =>
+    api.patch(`/purchase-orders/${encodeURIComponent(id)}/status`, { status }),
+  receive: (
+    id: string,
+    data: { batchNumber: string; manufactureDate: string; expirationDate?: string | null; quantity: number }
+  ) => api.post(`/purchase-orders/${encodeURIComponent(id)}/receive`, data),
+  delete: (id: string) => api.delete(`/purchase-orders/${encodeURIComponent(id)}`),
 };
 
 export const dashboardApi = {
   getMetrics: () => api.get('/dashboard/metrics'),
-  getExpiringBatches: (days?: number) => api.get('/dashboard/expiring?days=' + (days || 30)),
+  getExpiringBatches: (days?: number) => api.get('/dashboard/expiring', { params: { days: days || 30 } }),
   getTrend: () => api.get('/dashboard/trend'),
   getLosses: () => api.get('/dashboard/losses'),
   runExpirationJob: () => api.post('/dashboard/run-expiration-job'),
 };
 
 export default api;
-

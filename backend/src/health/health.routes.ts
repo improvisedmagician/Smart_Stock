@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { pgPool } from '../shared/database/postgres';
-import mongoose from 'mongoose';
 import { rabbitMQManager } from '../shared/messaging/rabbitmq';
 
 const router = Router();
@@ -8,25 +7,30 @@ const router = Router();
 router.get('/', async (req, res) => {
   try {
     await pgPool.query('SELECT 1');
-    const pgStatus = 'ok';
-    
-    const mongoStatus = mongoose.connection.readyState === 1 ? 'ok' : 'error';
-    
-    let rabbitStatus = 'error';
+
+    let rabbitStatus = 'offline';
     try {
-      if (rabbitMQManager.getChannel()) rabbitStatus = 'ok';
-    } catch(e) {}
+      if (rabbitMQManager.isConnected()) rabbitStatus = 'ok';
+    } catch {
+      rabbitStatus = 'offline';
+    }
 
     res.json({
       status: 'ok',
       services: {
-        postgres: pgStatus,
-        mongodb: mongoStatus,
+        postgres: 'ok',
         rabbitmq: rabbitStatus
       }
     });
-  } catch (e) {
-    res.status(500).json({ status: 'error', details: e });
+  } catch (err: any) {
+    console.error('[Health] PostgreSQL check failed:', err?.message || err);
+    res.status(503).json({
+      status: 'error',
+      services: {
+        postgres: 'error',
+        rabbitmq: rabbitMQManager.isConnected() ? 'ok' : 'offline'
+      }
+    });
   }
 });
 
@@ -41,11 +45,11 @@ router.get('/ping-supabase', async (req, res) => {
       timestamp: dbRes.rows[0].ping_time
     });
   } catch (err: any) {
+    console.error('[Health] Supabase ping failed:', err?.message || err);
     res.status(503).json({
       status: 'error',
       message: 'Supabase pausado ou inacessível',
-      durationMs: Date.now() - start,
-      error: err.message
+      durationMs: Date.now() - start
     });
   }
 });

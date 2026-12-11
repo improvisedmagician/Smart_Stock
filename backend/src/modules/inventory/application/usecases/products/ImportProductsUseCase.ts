@@ -1,6 +1,7 @@
 import { ProductRepositoryPort } from '../../../domain/ports/ProductRepository.port';
 import { SupplierRepositoryPort } from '../../../domain/ports/SupplierRepository.port';
 import { Product } from '../../../domain/entities/Product';
+import { AppError } from '../../../../../shared/errors/AppError';
 
 export interface ImportResult {
   totalProcessed: number;
@@ -17,36 +18,34 @@ export class ImportProductsUseCase {
 
   async execute(csvContent: string): Promise<ImportResult> {
     if (!csvContent || typeof csvContent !== 'string') {
-      throw new Error('Conteúdo do arquivo CSV não fornecido.');
+      throw new AppError('Conteúdo do arquivo CSV não fornecido.', 400);
     }
 
-    // 1. Remover BOM do UTF-8 se presente
     const cleanCsv = csvContent.replace(/^\uFEFF/, '');
+    const rawLines = this.splitCsvRecords(cleanCsv);
+    const nonEmptyCount = rawLines.filter((l) => l.trim().length > 0).length;
 
-    // 2. Quebrar em linhas
-    const lines = cleanCsv
-      .split(/\r?\n/)
-      .map(line => line.trim())
-      .filter(line => line.length > 0);
-
-    if (lines.length < 2) {
-      throw new Error('O arquivo CSV deve conter um cabeçalho e pelo menos uma linha de dados.');
+    if (nonEmptyCount < 2) {
+      throw new AppError('O arquivo CSV deve conter um cabeçalho e pelo menos uma linha de dados.', 400);
     }
 
-    // 3. Localizar linha de cabeçalho
     let headerIndex = -1;
     let delimiter = ',';
     let headers: string[] = [];
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (line.startsWith('#') || line.startsWith('//') || line.startsWith('---') || line.startsWith('===')) continue;
-      const currentDelimiter = line.includes(';') ? ';' : ',';
-      const parsed = this.parseCsvRow(line, currentDelimiter).map(h =>
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i].trim();
+      if (!line || line.startsWith('#') || line.startsWith('//') || line.startsWith('---') || line.startsWith('===')) {
+        continue;
+      }
+      const semiCount = this.parseCsvRow(line, ';').length;
+      const commaCount = this.parseCsvRow(line, ',').length;
+      const currentDelimiter = semiCount >= commaCount && line.includes(';') ? ';' : ',';
+      const parsed = this.parseCsvRow(line, currentDelimiter).map((h) =>
         h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')
       );
-      const hasSku = parsed.some(h => ['sku', 'codigo', 'cod'].includes(h));
-      const hasName = parsed.some(h => ['name', 'nome', 'nomeproduto', 'produto', 'descricao'].includes(h));
+      const hasSku = parsed.some((h) => ['sku', 'codigo', 'cod'].includes(h));
+      const hasName = parsed.some((h) => ['name', 'nome', 'nomeproduto', 'produto', 'descricao'].includes(h));
       if (hasSku && hasName) {
         headerIndex = i;
         delimiter = currentDelimiter;
@@ -56,21 +55,21 @@ export class ImportProductsUseCase {
     }
 
     if (headerIndex === -1) {
-      throw new Error('O CSV deve conter ao menos as colunas "SKU" e "Nome" (ou "Produto").');
+      throw new AppError('O CSV deve conter ao menos as colunas "SKU" e "Nome" (ou "Produto").', 400);
     }
 
-    // Mapeamento de índices de colunas
-    const skuIndex = headers.findIndex(h => ['sku', 'codigo', 'cod'].includes(h));
-    const nameIndex = headers.findIndex(h => ['name', 'nome', 'nomeproduto', 'produto', 'descricao'].includes(h));
-    const catIndex = headers.findIndex(h => ['category', 'categoria', 'tipo'].includes(h));
-    const unitIndex = headers.findIndex(h => ['unit', 'unidade', 'unidademedida', 'un'].includes(h));
-    const stockIndex = headers.findIndex(h => ['safetystock', 'estoqueseguranca', 'estoqueminimo', 'seguranca'].includes(h));
-    const supplierIndex = headers.findIndex(h => ['suppliercnpj', 'cnpj', 'cnpjfornecedor', 'fornecedor', 'supplier', 'supplierid', 'idfornecedor'].includes(h));
+    const skuIndex = headers.findIndex((h) => ['sku', 'codigo', 'cod'].includes(h));
+    const nameIndex = headers.findIndex((h) => ['name', 'nome', 'nomeproduto', 'produto', 'descricao'].includes(h));
+    const catIndex = headers.findIndex((h) => ['category', 'categoria', 'tipo'].includes(h));
+    const unitIndex = headers.findIndex((h) => ['unit', 'unidade', 'unidademedida', 'un'].includes(h));
+    const stockIndex = headers.findIndex((h) => ['safetystock', 'estoqueseguranca', 'estoqueminimo', 'seguranca'].includes(h));
+    const supplierIndex = headers.findIndex((h) =>
+      ['suppliercnpj', 'cnpj', 'cnpjfornecedor', 'fornecedor', 'supplier', 'supplierid', 'idfornecedor'].includes(h)
+    );
 
-    // 4. Buscar fornecedores cadastrados para resolução de chave estrangeira
     let suppliers: any[] = [];
     if (this.supplierRepo) {
-      const supRes = await this.supplierRepo.findAll(1, 1000);
+      const supRes = await this.supplierRepo.findAll(1, 5000);
       suppliers = supRes.data || [];
     }
 
@@ -85,72 +84,98 @@ export class ImportProductsUseCase {
 
     let activeCategory = 'Geral';
 
-    // 5. Processar cada linha de dados
-    for (let i = headerIndex + 1; i < lines.length; i++) {
-      const rawLine = lines[i];
-      const rowNum = i + 1; // 1-based considerando cabeçalho na linha 1
+    for (let i = headerIndex + 1; i < rawLines.length; i++) {
+      const rawLine = rawLines[i].trim();
+      const rowNum = i + 1;
 
-      // Ignorar linhas vazias ou comentários
       if (!rawLine || rawLine.startsWith('#') || rawLine.startsWith('//')) {
         const catMatch = rawLine.match(/CATEGORIA:\s*([a-zA-Z0-9À-ÿ\s/&]+)/i);
         if (catMatch && catMatch[1]) {
-          activeCategory = catMatch[1].replace(/[-_#;]/g, '').trim();
+          activeCategory = catMatch[1].replace(/[-_#;]/g, '').trim() || activeCategory;
         }
         continue;
       }
 
       const cols = this.parseCsvRow(rawLine, delimiter);
-      const nonEmptyCols = cols.filter(c => c && c.trim().length > 0);
+      const nonEmptyCols = cols.filter((c) => c && c.trim().length > 0);
       if (nonEmptyCols.length === 0) continue;
 
       const firstCol = (cols[skuIndex] || cols[0] || '').trim();
 
-      // Verificar se a linha é um título de categoria divisório
       if (
         firstCol.toUpperCase().includes('CATEGORIA:') ||
-        firstCol.startsWith('[') ||
+        (firstCol.startsWith('[') && firstCol.endsWith(']')) ||
         firstCol.startsWith('---') ||
-        firstCol.startsWith('===') ||
-        (nonEmptyCols.length === 1 && !firstCol.toUpperCase().startsWith('SKU'))
+        firstCol.startsWith('===')
       ) {
         const catMatch = firstCol.match(/CATEGORIA:\s*([a-zA-Z0-9À-ÿ\s/&]+)/i);
         if (catMatch && catMatch[1]) {
-          activeCategory = catMatch[1].replace(/[\]\-_#;[]/g, '').trim();
+          activeCategory = catMatch[1].replace(/[\]\-_#;[]/g, '').trim() || activeCategory;
         }
-        continue; // Ignorar linha divisória de categoria
+        continue;
       }
+
+      result.totalProcessed++;
 
       const sku = (cols[skuIndex] || '').trim().toUpperCase();
       const name = (cols[nameIndex] || '').trim();
-      const category = (catIndex !== -1 && cols[catIndex] && cols[catIndex].trim()) ? cols[catIndex].trim() : activeCategory;
-      const unit = unitIndex !== -1 && cols[unitIndex] ? cols[unitIndex].trim().toUpperCase() : 'UN';
-      const rawStock = stockIndex !== -1 ? cols[stockIndex] : '0';
-      const safetyStock = parseInt(String(rawStock).replace(/[^0-9]/g, ''), 10) || 0;
+      const rawCat = catIndex !== -1 && cols[catIndex] ? cols[catIndex].trim() : activeCategory;
+      const category = (rawCat || 'Geral').slice(0, 50);
+      const rawUnit = unitIndex !== -1 && cols[unitIndex] ? cols[unitIndex].trim().toUpperCase() : 'UN';
+      const unit = (rawUnit || 'UN').slice(0, 10);
+      const rawStockStr = stockIndex !== -1 && cols[stockIndex] !== undefined ? String(cols[stockIndex]).trim() : '0';
       const rawSupplier = supplierIndex !== -1 ? (cols[supplierIndex] || '').trim() : '';
 
-      // Validações
       if (!sku) {
         result.errors.push({ row: rowNum, error: 'SKU não informado.' });
+        continue;
+      }
+      if (sku.length > 50) {
+        result.errors.push({ row: rowNum, error: `SKU "${sku}" excede 50 caracteres.` });
         continue;
       }
       if (!name) {
         result.errors.push({ row: rowNum, error: `Nome do produto não informado para o SKU "${sku}".` });
         continue;
       }
+      if (name.length > 150) {
+        result.errors.push({ row: rowNum, error: `Nome do produto para "${sku}" excede 150 caracteres.` });
+        continue;
+      }
 
-      // Resolução de fornecedor
-      const resolvedSupplierId = this.resolveSupplierId(rawSupplier, suppliers) || defaultSupplierId;
+      const normalizedStockStr = rawStockStr === '' ? '0' : rawStockStr;
+      if (!/^\d+$/.test(normalizedStockStr)) {
+        result.errors.push({
+          row: rowNum,
+          error: `Estoque de segurança inválido ("${rawStockStr}") para o SKU "${sku}". Informe apenas números inteiros >= 0.`
+        });
+        continue;
+      }
+      const safetyStock = parseInt(normalizedStockStr, 10);
+
+      let resolvedSupplierId: string | null = null;
+      if (rawSupplier) {
+        resolvedSupplierId = this.resolveSupplierId(rawSupplier, suppliers);
+        if (!resolvedSupplierId) {
+          result.errors.push({
+            row: rowNum,
+            error: `Fornecedor "${rawSupplier}" não encontrado para o produto "${sku}".`
+          });
+          continue;
+        }
+      } else {
+        resolvedSupplierId = defaultSupplierId;
+      }
 
       if (!resolvedSupplierId) {
-        result.errors.push({ 
-          row: rowNum, 
-          error: `Nenhum fornecedor cadastrado no sistema para associar ao produto "${sku}". Cadastre um fornecedor previamente.` 
+        result.errors.push({
+          row: rowNum,
+          error: `Nenhum fornecedor cadastrado no sistema para associar ao produto "${sku}". Cadastre um fornecedor previamente.`
         });
         continue;
       }
 
       try {
-        result.totalProcessed++;
         const existing = await this.productRepo.findBySku(sku);
 
         const productToSave: Product = {
@@ -175,7 +200,8 @@ export class ImportProductsUseCase {
           result.importedCount++;
         }
       } catch (err: any) {
-        result.errors.push({ row: rowNum, error: `Erro ao salvar SKU ${sku}: ${err.message}` });
+        const safeMsg = err instanceof AppError ? err.message : 'Falha de persistência no banco de dados';
+        result.errors.push({ row: rowNum, error: `Erro ao salvar SKU ${sku}: ${safeMsg}` });
       }
     }
 
@@ -185,30 +211,58 @@ export class ImportProductsUseCase {
   private resolveSupplierId(val: string, suppliers: any[]): string | null {
     if (!val || suppliers.length === 0) return null;
 
-    // 1. Tentar casar por ID direto (UUID)
-    const byId = suppliers.find(s => s.id?.toLowerCase() === val.toLowerCase());
+    const byId = suppliers.find((s) => s.id?.toLowerCase() === val.toLowerCase());
     if (byId) return byId.id;
 
-    // 2. Tentar casar por CNPJ limpo (apenas dígitos)
     const cleanValDigits = val.replace(/\D/g, '');
     if (cleanValDigits.length >= 8) {
-      const byCnpj = suppliers.find(s => {
+      const byCnpj = suppliers.find((s) => {
         const sCnpjDigits = (s.cnpj || '').replace(/\D/g, '');
         return sCnpjDigits && (sCnpjDigits === cleanValDigits || sCnpjDigits.includes(cleanValDigits));
       });
       if (byCnpj) return byCnpj.id;
     }
 
-    // 3. Tentar casar por Nome Fantasia ou Razão Social
     const valLower = val.toLowerCase();
-    const byName = suppliers.find(s => {
-      const tName = (s.tradeName || '').toLowerCase();
-      const cName = (s.companyName || '').toLowerCase();
-      return tName.includes(valLower) || cName.includes(valLower) || valLower.includes(tName);
+    const byName = suppliers.find((s) => {
+      const tName = (s.tradeName || '').trim().toLowerCase();
+      const cName = (s.companyName || '').trim().toLowerCase();
+      const matchTrade = tName.length > 0 && (tName.includes(valLower) || valLower.includes(tName));
+      const matchCompany = cName.length > 0 && (cName.includes(valLower) || valLower.includes(cName));
+      return matchTrade || matchCompany;
     });
     if (byName) return byName.id;
 
     return null;
+  }
+
+  private splitCsvRecords(content: string): string[] {
+    const records: string[] = [];
+    let current = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < content.length; i++) {
+      const ch = content[i];
+      if (ch === '"') {
+        if (inQuotes && content[i + 1] === '"') {
+          current += '""';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+          current += ch;
+        }
+      } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+        if (ch === '\r' && content[i + 1] === '\n') i++;
+        records.push(current);
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    if (current.length > 0 || content.endsWith('\n')) {
+      records.push(current);
+    }
+    return records;
   }
 
   private parseCsvRow(row: string, delimiter: string): string[] {
@@ -221,7 +275,7 @@ export class ImportProductsUseCase {
       if (char === '"') {
         if (inQuotes && row[i + 1] === '"') {
           current += '"';
-          i++; // pular quote escapado
+          i++;
         } else {
           inQuotes = !inQuotes;
         }

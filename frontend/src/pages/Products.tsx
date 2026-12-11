@@ -11,6 +11,7 @@ import { toast } from 'react-hot-toast';
 import { productsApi, batchesApi, suppliersApi } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
 import { generateExcelTemplateBlob, fileToCsvText } from '../utils/excelTemplate';
+import { toArray, daysUntilLocalDate, isDateExpired } from '../utils/dates';
 
 export default function Products() {
   const { isGerente } = useAuth();
@@ -24,6 +25,7 @@ export default function Products() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [deleteProduct, setDeleteProduct] = useState<any>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -35,6 +37,16 @@ export default function Products() {
   const [isImporting, setIsImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const closeImportModal = () => {
+    setIsImportModalOpen(false);
+    setCsvFileName('');
+    setCsvRawText('');
+    setParsedPreview([]);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
   const fetchAll = async () => {
     setLoading(true);
     try {
@@ -43,9 +55,9 @@ export default function Products() {
         batchesApi.list(),
         suppliersApi.list()
       ]);
-      setProducts(pRes.data?.data || pRes.data || []);
-      setBatches(bRes.data?.data || bRes.data || []);
-      setSuppliers(sRes.data?.data || sRes.data || []);
+      setProducts(toArray(pRes.data));
+      setBatches(toArray(bRes.data));
+      setSuppliers(toArray(sRes.data));
     } catch (error) {
       toast.error('Erro ao carregar dados');
     } finally {
@@ -87,7 +99,8 @@ export default function Products() {
     const formData = new FormData(e.target as HTMLFormElement);
     const data: any = Object.fromEntries(formData.entries());
     data.safetyStock = Number(data.safetyStock);
-    
+
+    setSaving(true);
     try {
       if (editingProduct) {
         await productsApi.update(editingProduct.id, data);
@@ -99,7 +112,9 @@ export default function Products() {
       setIsModalOpen(false);
       fetchAll();
     } catch (error) {
-      toast.error('Erro ao salvar produto');
+      toast.error((error as any)?.response?.data?.error || 'Erro ao salvar produto');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -114,6 +129,7 @@ export default function Products() {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
       toast.success('Modelo Excel (.xlsx) dividido por categorias baixado!');
     } catch (error) {
       toast.error('Erro ao gerar modelo Excel');
@@ -130,6 +146,7 @@ export default function Products() {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
       toast.success('Modelo CSV dividido por categorias baixado!');
     } catch (error) {
       toast.error('Erro ao baixar modelo de importação');
@@ -159,11 +176,13 @@ export default function Products() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const isCsv = file.name.endsWith('.csv');
-    const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
+    const lowerName = file.name.toLowerCase();
+    const isCsv = lowerName.endsWith('.csv');
+    const isExcel = lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls');
 
     if (!isCsv && !isExcel) {
       toast.error('Por favor, selecione um arquivo válido (.xlsx ou .csv)');
+      e.target.value = '';
       return;
     }
 
@@ -174,6 +193,8 @@ export default function Products() {
       parsePreview(text);
     } catch (error) {
       toast.error('Erro ao ler a planilha selecionada');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -318,10 +339,7 @@ export default function Products() {
         toast.success(`Importação concluída! ${data.importedCount} novos itens e ${data.updatedCount} atualizados.`);
       }
 
-      setIsImportModalOpen(false);
-      setCsvFileName('');
-      setCsvRawText('');
-      setParsedPreview([]);
+      closeImportModal();
       fetchAll();
     } catch (error: any) {
       toast.error(error.response?.data?.error || error.response?.data?.message || 'Erro ao processar importação do CSV');
@@ -334,13 +352,15 @@ export default function Products() {
 
   // Estatísticas dos produtos
   const productsWithStats = products.map(p => {
-    const pBatches = batches.filter(b => b.productId === p.id && b.status !== 'VENCIDO');
+    const pBatches = batches.filter(
+      b => b.productId === p.id && b.status === 'DISPONIVEL' && !isDateExpired(b.expiryDate ?? b.expiry_date)
+    );
     const totalStock = pBatches.reduce((acc, b) => acc + (b.currentQuantity || 0), 0);
     const isOutOfStock = totalStock === 0;
     const isLowStock = totalStock > 0 && totalStock <= (p.safetyStock || 0);
     const hasExpiringSoon = pBatches.some(b => {
-      const days = Math.ceil((new Date(b.expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-      return days > 0 && days <= 30;
+      const days = daysUntilLocalDate(b.expiryDate ?? b.expiry_date);
+      return days >= 0 && days <= 30;
     });
 
     return { ...p, totalStock, isOutOfStock, isLowStock, hasExpiringSoon };
@@ -496,7 +516,7 @@ export default function Products() {
                         <div className="flex items-center justify-end gap-1.5">
                           <button 
                             onClick={() => openEditModal(p)} 
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 shadow-2xs transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 shadow-sm transition-colors cursor-pointer"
                             title="Editar produto"
                           >
                             <Edit2 size={13} />
@@ -504,7 +524,7 @@ export default function Products() {
                           </button>
                           <button 
                             onClick={() => setDeleteProduct(p)} 
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 shadow-2xs transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 shadow-sm transition-colors cursor-pointer"
                             title="Excluir produto"
                           >
                             <Trash2 size={13} />
@@ -523,8 +543,15 @@ export default function Products() {
 
       {/* Modal de Criação / Edição Individual */}
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingProduct ? 'Editar Produto' : 'Novo Produto'}>
-        <form onSubmit={handleSave} className="space-y-4">
-          <Input name="sku" label="SKU" defaultValue={editingProduct?.sku} required />
+        <form key={editingProduct?.id || 'new'} onSubmit={handleSave} className="space-y-4">
+          <Input
+            name="sku"
+            label="SKU"
+            defaultValue={editingProduct?.sku}
+            readOnly={!!editingProduct}
+            className={editingProduct ? 'bg-gray-100 text-gray-500 cursor-not-allowed' : ''}
+            required
+          />
           <Input name="name" label="Nome" defaultValue={editingProduct?.name} required />
           <Input name="category" label="Categoria" defaultValue={editingProduct?.category} required />
           
@@ -538,18 +565,18 @@ export default function Products() {
 
           <div className="grid grid-cols-2 gap-4">
             <Input name="unit" label="Unidade" defaultValue={editingProduct?.unit} required />
-            <Input name="safetyStock" label="Estoque Seg." type="number" defaultValue={editingProduct?.safetyStock} required />
+            <Input name="safetyStock" label="Estoque Seg." type="number" min={0} defaultValue={editingProduct?.safetyStock} required />
           </div>
           
           <div className="flex justify-end gap-2 pt-4 border-t">
             <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>Cancelar</Button>
-            <Button type="submit">Salvar</Button>
+            <Button type="submit" loading={saving}>Salvar</Button>
           </div>
         </form>
       </Modal>
 
       {/* Modal de Importação de Produtos via Excel / CSV */}
-      <Modal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} title="Importar Lista de Produtos (Excel / CSV)">
+      <Modal isOpen={isImportModalOpen} onClose={closeImportModal} size="2xl" title="Importar Lista de Produtos (Excel / CSV)">
         <div className="space-y-5">
           {/* Caixa de Ajuda / Download de Modelo */}
           <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
@@ -565,7 +592,7 @@ export default function Products() {
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={handleDownloadExcelTemplate}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700 shadow-sm transition-colors whitespace-nowrap cursor-pointer"
                 title="Baixar planilha modelo no formato nativo do Microsoft Excel (.xlsx)"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -573,7 +600,7 @@ export default function Products() {
               </button>
               <button
                 onClick={handleDownloadTemplate}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-emerald-700 text-xs font-semibold rounded-lg border border-emerald-300 hover:bg-emerald-50 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-emerald-700 text-xs font-semibold rounded-lg border border-emerald-300 hover:bg-emerald-50 shadow-sm transition-colors whitespace-nowrap cursor-pointer"
                 title="Baixar planilha modelo no formato CSV compatível com Excel"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -656,7 +683,7 @@ export default function Products() {
 
           {/* Ações do Modal */}
           <div className="flex items-center justify-end gap-2 pt-4 border-t">
-            <Button variant="outline" onClick={() => setIsImportModalOpen(false)}>
+            <Button variant="outline" onClick={closeImportModal}>
               Cancelar
             </Button>
             <Button 

@@ -2,12 +2,11 @@ import cron from 'node-cron';
 import { pgPool } from '../../shared/database/postgres';
 
 /**
- * Job de Keep-Alive periódico para impedir a suspensão/pausa automática do Supabase Free Tier.
+ * Job de Keep-Alive periodico para impedir a suspensao automatica do Supabase Free Tier.
  * Executa uma consulta leve (SELECT 1) a cada 6 horas enquanto o backend estiver ativo.
  */
 export function startSupabaseKeepAliveJob() {
-  // Executa a cada 6 horas: 00:00, 06:00, 12:00, 18:00
-  cron.schedule('0 */6 * * *', async () => {
+  const task = cron.schedule('0 */6 * * *', async () => {
     console.log('[SUPABASE KEEP-ALIVE] Executando ping periódico no PostgreSQL Supabase...');
     try {
       const start = Date.now();
@@ -20,10 +19,11 @@ export function startSupabaseKeepAliveJob() {
   });
 
   console.log('[CRON] Job de Keep-Alive do Supabase agendado (execução a cada 6 horas).');
+  return task;
 }
 
 /**
- * Disparo manual imediato para verificação de latência e conectividade
+ * Disparo manual imediato para verificacao de latencia e conectividade
  */
 export async function pingSupabaseNow(): Promise<{ success: boolean; durationMs: number; timestamp?: Date; error?: string }> {
   const start = Date.now();

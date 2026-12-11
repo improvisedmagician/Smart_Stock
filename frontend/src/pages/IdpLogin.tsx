@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Lock, Building2, Loader2, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -9,7 +9,11 @@ export default function IdpLogin() {
   const navigate = useNavigate();
 
   const clientId = searchParams.get('client_id') || 'smartstock-wms';
-  const redirectUri = searchParams.get('redirect_uri') || '/oauth/callback';
+  const rawRedirectUri = searchParams.get('redirect_uri') || '/oauth/callback';
+  const redirectUri =
+    rawRedirectUri.startsWith('/oauth/callback') && !rawRedirectUri.startsWith('//')
+      ? rawRedirectUri
+      : '/oauth/callback';
   const state = searchParams.get('state') || '';
   const responseType = searchParams.get('response_type') || 'code';
 
@@ -17,6 +21,16 @@ export default function IdpLogin() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [authSuccess, setAuthSuccess] = useState(false);
+  const showDemoCredentials = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
+  const redirectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const fillCredentials = (usrEmail: string, usrPass: string) => {
     setEmail(usrEmail);
@@ -40,12 +54,22 @@ export default function IdpLogin() {
       setAuthSuccess(true);
       toast.success('Autenticação corporativa confirmada!');
 
-      setTimeout(() => {
-        const targetUrl = res.data.redirectUri || `/oauth/callback?code=${res.data.code}&state=${state}`;
-        if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
-          window.location.href = targetUrl;
-        } else {
-          navigate(targetUrl);
+      redirectTimerRef.current = window.setTimeout(() => {
+        const fallback = `/oauth/callback?code=${encodeURIComponent(res.data.code || '')}&state=${encodeURIComponent(state)}`;
+        const targetUrl = res.data.redirectUri || fallback;
+        try {
+          const parsed = new URL(targetUrl, window.location.origin);
+          if (parsed.origin === window.location.origin) {
+            if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
+              window.location.href = parsed.href;
+            } else {
+              navigate(`${parsed.pathname}${parsed.search}${parsed.hash}`);
+            }
+          } else {
+            navigate(fallback);
+          }
+        } catch {
+          navigate(fallback);
         }
       }, 600);
 
@@ -116,30 +140,32 @@ export default function IdpLogin() {
               </button>
 
               {/* Botões Discretos de Teste / Demonstração */}
-              <div className="pt-4 border-t border-slate-100">
-                <p className="text-[11px] font-semibold text-slate-400 mb-2 text-center uppercase tracking-wider">
-                  Contas de Demonstração
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fillCredentials('admin@smartstock.com', 'admin123')}
-                    className="p-2.5 border border-slate-200 bg-slate-50/70 hover:bg-slate-100 rounded-lg text-left transition-all"
-                  >
-                    <div className="text-xs font-bold text-slate-800">Gerente</div>
-                    <div className="text-[10px] text-slate-500 font-mono truncate">admin@smartstock.com</div>
-                  </button>
+              {showDemoCredentials && (
+                <div className="pt-4 border-t border-slate-100">
+                  <p className="text-[11px] font-semibold text-slate-400 mb-2 text-center uppercase tracking-wider">
+                    Contas de Demonstração
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fillCredentials('admin@smartstock.com', 'admin123')}
+                      className="p-2.5 border border-slate-200 bg-slate-50/70 hover:bg-slate-100 rounded-lg text-left transition-all"
+                    >
+                      <div className="text-xs font-bold text-slate-800">Gerente</div>
+                      <div className="text-[10px] text-slate-500 font-mono truncate">admin@smartstock.com</div>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => fillCredentials('operador@smartstock.com', 'operador123')}
-                    className="p-2.5 border border-slate-200 bg-slate-50/70 hover:bg-slate-100 rounded-lg text-left transition-all"
-                  >
-                    <div className="text-xs font-bold text-slate-800">Operador</div>
-                    <div className="text-[10px] text-slate-500 font-mono truncate">operador@smartstock.com</div>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => fillCredentials('operador@smartstock.com', 'operador123')}
+                      className="p-2.5 border border-slate-200 bg-slate-50/70 hover:bg-slate-100 rounded-lg text-left transition-all"
+                    >
+                      <div className="text-xs font-bold text-slate-800">Operador</div>
+                      <div className="text-[10px] text-slate-500 font-mono truncate">operador@smartstock.com</div>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="pt-3 text-center">
                 <button

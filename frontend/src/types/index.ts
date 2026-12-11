@@ -2,7 +2,7 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  role: 'OPERADOR' | 'GERENTE';
+  role: 'OPERADOR' | 'GERENTE' | 'PENDENTE';
 }
 
 export interface Supplier {
@@ -38,7 +38,7 @@ export interface Batch {
   productName?: string;
   batchNumber: string;
   manufactureDate: string;
-  expiryDate: string;
+  expiryDate: string | null;
   initialQuantity: number;
   currentQuantity: number;
   status: 'DISPONIVEL' | 'VENCIDO' | 'ESGOTADO' | 'QUARENTENA' | 'REPROVADO';
@@ -95,7 +95,7 @@ export interface StockMovement {
 export interface BatchAllocation {
   batchId: string;
   batchNumber: string;
-  expiryDate: string;
+  expiryDate: string | null;
   quantityToPick: number;
 }
 
@@ -106,44 +106,28 @@ export interface PurchaseOrder {
   supplierId: string;
   supplierName?: string;
   quantity: number;
+  unitPrice?: number;
   status: 'PENDENTE' | 'ENVIADA' | 'CONFIRMADA' | 'ENTREGUE' | 'CANCELADA' | 'FALHA';
-  triggeredBy: 'SISTEMA' | 'MANUAL';
+  triggeredBy: string;
+  notes?: string;
   createdAt: string;
 }
 
 export interface DashboardMetrics {
   totalProducts: number;
   totalSuppliers: number;
-  pendingOrders: number;
-  stockAlerts: number;
-  expiringBatches: ExpiringBatch[];
-  stockByCategory: CategoryStock[];
-  expeditionTrend: ExpeditionTrend[];
-  lowStockProducts: LowStockProduct[];
+  lowStockCount: number;
+  totalBatches: number;
+  expiringSoonCount: number;
 }
 
 export interface ExpiringBatch {
-  productName: string;
-  batchNumber: string;
-  expiryDate: string;
-  currentQuantity: number;
-  daysUntilExpiry: number;
-}
-
-export interface CategoryStock {
-  category: string;
-  totalQuantity: number;
+  name: string;
+  sku?: string;
+  quantidade: number;
 }
 
 export interface ExpeditionTrend {
   date: string;
   count: number;
-}
-
-export interface LowStockProduct {
-  productName: string;
-  sku: string;
-  currentStock: number;
-  safetyStock: number;
-  percentage: number;
 }

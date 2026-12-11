@@ -28,7 +28,12 @@ export const Sidebar: React.FC<{isOpen: boolean, setIsOpen: (v: boolean) => void
             <Warehouse className="w-8 h-8 text-primary" />
             <span className="text-xl font-bold">Smart Stock</span>
           </div>
-          <button onClick={() => setIsOpen(false)} className="lg:hidden text-gray-300">
+          <button
+            type="button"
+            onClick={() => setIsOpen(false)}
+            aria-label="Fechar menu lateral"
+            className="lg:hidden text-gray-300"
+          >
             <X size={24} />
           </button>
         </div>

@@ -1,6 +1,6 @@
 ﻿import app from './app';
 import { env } from './shared/config/env';
-import { connectPostgres } from './shared/database/postgres';
+import { connectPostgres, pgPool } from './shared/database/postgres';
 import { rabbitMQManager } from './shared/messaging/rabbitmq';
 import { startBatchExpirationJob } from './modules/cron/BatchExpirationJob';
 import { startSupabaseKeepAliveJob } from './modules/cron/SupabaseKeepAliveJob';
@@ -10,15 +10,13 @@ const bootstrap = async () => {
   try {
     await connectPostgres();
 
-    // Start scheduled background jobs
-    startBatchExpirationJob();
-    startSupabaseKeepAliveJob();
+    const expirationTask = startBatchExpirationJob();
+    const keepAliveTask = startSupabaseKeepAliveJob();
 
-    // Start messaging workers with graceful fallback if broker is offline
-    try {
-      await rabbitMQManager.connect();
+    const mqConnected = await rabbitMQManager.connect();
+    if (mqConnected) {
       await startStockMonitorWorker();
-    } catch (mqErr) {
+    } else {
       console.warn('RabbitMQ broker unavailable; running in offline messaging fallback mode.');
     }
 
@@ -26,15 +24,36 @@ const bootstrap = async () => {
       console.log(`Server running on port ${env.PORT}`);
     });
 
+    let shuttingDown = false;
     const shutdown = async () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
       console.log('Shutting down...');
-      server.close();
+
+      try {
+        expirationTask?.stop();
+        keepAliveTask?.stop();
+      } catch (err) {
+        console.warn('Erro ao parar cron jobs:', err);
+      }
+
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+
+      await rabbitMQManager.close();
+
+      try {
+        await pgPool.end();
+      } catch (err) {
+        console.warn('Erro ao fechar pool do PostgreSQL:', err);
+      }
+
       process.exit(0);
     };
 
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
-
   } catch (err) {
     console.error('Error starting server', err);
     process.exit(1);

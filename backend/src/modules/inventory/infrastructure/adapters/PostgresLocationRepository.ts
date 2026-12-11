@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { LocationRepositoryPort } from '../../domain/ports/LocationRepository.port';
 import { Location } from '../../domain/entities/Location';
+import { AppError } from '../../../../shared/errors/AppError';
 
 export class PostgresLocationRepository implements LocationRepositoryPort {
   constructor(private pool: Pool) {}
@@ -24,18 +25,25 @@ export class PostgresLocationRepository implements LocationRepositoryPort {
   }
 
   async save(loc: Partial<Location>): Promise<Location> {
-    if (loc.id) {
-      const res = await this.pool.query(
-        'INSERT INTO Localizacao (id_localizacao, corredor, prateleira, descricao) VALUES ($1, $2, $3, $4) ON CONFLICT (id_localizacao) DO UPDATE SET corredor = EXCLUDED.corredor, prateleira = EXCLUDED.prateleira, descricao = EXCLUDED.descricao RETURNING *',
-        [loc.id, loc.aisle, loc.shelf, loc.description || null]
-      );
-      return this.map(res.rows[0]);
-    } else {
-      const res = await this.pool.query(
-        'INSERT INTO Localizacao (corredor, prateleira, descricao) VALUES ($1, $2, $3) ON CONFLICT (corredor, prateleira) DO UPDATE SET descricao = EXCLUDED.descricao RETURNING *',
-        [loc.aisle, loc.shelf, loc.description || null]
-      );
-      return this.map(res.rows[0]);
+    try {
+      if (loc.id) {
+        const res = await this.pool.query(
+          'INSERT INTO Localizacao (id_localizacao, corredor, prateleira, descricao) VALUES ($1, $2, $3, $4) ON CONFLICT (id_localizacao) DO UPDATE SET corredor = EXCLUDED.corredor, prateleira = EXCLUDED.prateleira, descricao = EXCLUDED.descricao RETURNING *',
+          [loc.id, loc.aisle, loc.shelf, loc.description || null]
+        );
+        return this.map(res.rows[0]);
+      } else {
+        const res = await this.pool.query(
+          'INSERT INTO Localizacao (corredor, prateleira, descricao) VALUES ($1, $2, $3) RETURNING *',
+          [loc.aisle, loc.shelf, loc.description || null]
+        );
+        return this.map(res.rows[0]);
+      }
+    } catch (error: any) {
+      if (error && error.code === '23505') {
+        throw new AppError('Já existe uma localização para este corredor e prateleira', 409);
+      }
+      throw error;
     }
   }
 

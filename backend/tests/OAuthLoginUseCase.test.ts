@@ -22,27 +22,29 @@ describe('OAuthLoginUseCase', () => {
   describe('getGoogleAuthUrl', () => {
     it('deve retornar configured=false quando GOOGLE_CLIENT_ID estiver ausente', () => {
       const originalClientId = env.GOOGLE_CLIENT_ID;
-      (env as any).GOOGLE_CLIENT_ID = '';
-
-      const result = useCase.getGoogleAuthUrl();
-      expect(result.configured).toBe(false);
-      expect(result.message).toContain('Google OAuth 2.0 não configurado');
-
-      (env as any).GOOGLE_CLIENT_ID = originalClientId;
+      try {
+        (env as any).GOOGLE_CLIENT_ID = '';
+        const result = useCase.getGoogleAuthUrl();
+        expect(result.configured).toBe(false);
+        expect(result.message).toContain('Google OAuth 2.0 não configurado');
+      } finally {
+        (env as any).GOOGLE_CLIENT_ID = originalClientId;
+      }
     });
 
     it('deve retornar URL valida com parametros OIDC quando configurado', () => {
       const originalClientId = env.GOOGLE_CLIENT_ID;
-      (env as any).GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
-
-      const result = useCase.getGoogleAuthUrl('test-state');
-      expect(result.configured).toBe(true);
-      expect(result.url).toContain('https://accounts.google.com/o/oauth2/v2/auth');
-      expect(result.url).toContain('client_id=test-client-id.apps.googleusercontent.com');
-      expect(result.url).toContain('scope=openid+email+profile');
-      expect(result.url).toContain('state=test-state');
-
-      (env as any).GOOGLE_CLIENT_ID = originalClientId;
+      try {
+        (env as any).GOOGLE_CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
+        const result = useCase.getGoogleAuthUrl('test-state');
+        expect(result.configured).toBe(true);
+        expect(result.url).toContain('https://accounts.google.com/o/oauth2/v2/auth');
+        expect(result.url).toContain('client_id=test-client-id.apps.googleusercontent.com');
+        expect(result.url).toContain('scope=openid+email+profile');
+        expect(result.url).toContain('state=test-state');
+      } finally {
+        (env as any).GOOGLE_CLIENT_ID = originalClientId;
+      }
     });
   });
 
@@ -83,6 +85,50 @@ describe('OAuthLoginUseCase', () => {
       expect(session.user.role).toBe('OPERADOR');
 
       await expect(useCase.exchangeCode(code)).rejects.toThrow('já utilizado');
+    });
+
+    it('deve rejeitar redirectUri externa (open redirect)', async () => {
+      await expect(
+        useCase.authorize({
+          email: 'operador@smartstock.com',
+          password: 'secret',
+          redirectUri: 'https://evil.com/steal'
+        })
+      ).rejects.toThrow('Redirect URI não permitida');
+    });
+
+    it('deve rejeitar login Google quando email_verified for false', async () => {
+      const origId = env.GOOGLE_CLIENT_ID;
+      const origSecret = env.GOOGLE_CLIENT_SECRET;
+      const origFetch = global.fetch;
+
+      try {
+        (env as any).GOOGLE_CLIENT_ID = 'client-id';
+        (env as any).GOOGLE_CLIENT_SECRET = 'client-secret';
+
+        global.fetch = jest
+          .fn()
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ access_token: 'mock-access-token' })
+          } as any)
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+              sub: '123',
+              email: 'user@smartstock.com',
+              email_verified: false
+            })
+          } as any);
+
+        await expect(useCase.exchangeGoogleCode('mock-code')).rejects.toThrow(
+          'E-mail Google não verificado'
+        );
+      } finally {
+        (env as any).GOOGLE_CLIENT_ID = origId;
+        (env as any).GOOGLE_CLIENT_SECRET = origSecret;
+        global.fetch = origFetch;
+      }
     });
   });
 });

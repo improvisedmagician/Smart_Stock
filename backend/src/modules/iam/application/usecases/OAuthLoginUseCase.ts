@@ -11,6 +11,7 @@ export interface OAuthLoginDTO {
   name?: string;
   code?: string;
   token?: string;
+  redirectUri?: string;
 }
 
 export interface OAuthAuthResponse {
@@ -33,11 +34,62 @@ interface AuthCodeRecord {
   redirectUri: string;
 }
 
+const MAX_AUTH_CODES = 1000;
+
 export class OAuthLoginUseCase {
   private readonly ALLOWED_DOMAIN = '@smartstock.com';
   private static codeStore = new Map<string, AuthCodeRecord>();
 
   constructor(private userRepository: UserRepositoryPort) {}
+
+  private validateRedirectUri(redirectUri?: string): string {
+    const uri = (redirectUri || '/oauth/callback').trim();
+
+    // Caminhos relativos seguros na mesma origem
+    if (uri.startsWith('/oauth/callback') && !uri.startsWith('//') && !uri.includes('\\') && !uri.includes('@')) {
+      return uri;
+    }
+
+    // URI configurada explicitamente no backend
+    const allowedAbsolute = [
+      env.GOOGLE_REDIRECT_URI,
+      `${env.FRONTEND_URL.replace(/\/$/, '')}/oauth/callback`
+    ].filter(Boolean);
+
+    try {
+      const parsed = new URL(uri);
+      const normalizedUri = `${parsed.origin}${parsed.pathname}`;
+      const isAllowed = allowedAbsolute.some((allowed) => {
+        try {
+          const parsedAllowed = new URL(allowed);
+          return normalizedUri === `${parsedAllowed.origin}${parsedAllowed.pathname}`;
+        } catch {
+          return false;
+        }
+      });
+      if (isAllowed) {
+        return uri;
+      }
+    } catch {
+      // Nao e URL absoluta valida e falhou na verificacao relativa
+    }
+
+    throw new AppError('Redirect URI não permitida no fluxo OAuth2', 400);
+  }
+
+  private pruneExpiredCodes() {
+    const now = Date.now();
+    for (const [k, v] of OAuthLoginUseCase.codeStore.entries()) {
+      if (now > v.expiresAt) {
+        OAuthLoginUseCase.codeStore.delete(k);
+      }
+    }
+    while (OAuthLoginUseCase.codeStore.size >= MAX_AUTH_CODES) {
+      const oldest = OAuthLoginUseCase.codeStore.keys().next().value;
+      if (!oldest) break;
+      OAuthLoginUseCase.codeStore.delete(oldest);
+    }
+  }
 
   async authorize(params: {
     email: string;
@@ -46,13 +98,14 @@ export class OAuthLoginUseCase {
     redirectUri?: string;
     state?: string;
   }): Promise<{ code: string; redirectUri: string }> {
-    if (!params.email) {
+    if (!params || typeof params.email !== 'string' || !params.email.trim()) {
       throw new AppError('Email corporativo é obrigatório', 400);
     }
-    if (!params.password) {
+    if (typeof params.password !== 'string' || !params.password) {
       throw new AppError('Senha corporativa é obrigatória para autorização no IdP', 400);
     }
 
+    const redirectBase = this.validateRedirectUri(params.redirectUri);
     const email = params.email.trim().toLowerCase();
 
     if (!email.endsWith(this.ALLOWED_DOMAIN)) {
@@ -64,23 +117,21 @@ export class OAuthLoginUseCase {
 
     const user = await this.userRepository.findByEmail(email);
     if (!user) {
-      throw new AppError(
-        'Conta corporativa não cadastrada no Smart Stock. Solicite o acesso ao Gerente do armazém.',
-        403
-      );
+      throw new AppError('Credenciais corporativas inválidas no IdP.', 401);
+    }
+
+    const isPasswordValid = await bcrypt.compare(params.password, user.passwordHash);
+    if (!isPasswordValid) {
+      throw new AppError('Credenciais corporativas inválidas no IdP.', 401);
     }
 
     if (!user.active) {
       throw new AppError('Usuário corporativo desativado pelo administrador', 403);
     }
 
-    const isPasswordValid = await bcrypt.compare(params.password, user.passwordHash);
-    if (!isPasswordValid) {
-      throw new AppError('Credenciais corporativas inválidas no IdP. Verifique sua senha.', 401);
-    }
+    this.pruneExpiredCodes();
 
     const code = 'auth_code_' + uuidv4().replace(/-/g, '');
-    const redirectBase = params.redirectUri || '/oauth/callback';
     const expiresAt = Date.now() + 2 * 60 * 1000;
 
     OAuthLoginUseCase.codeStore.set(code, {
@@ -99,7 +150,11 @@ export class OAuthLoginUseCase {
     return { code, redirectUri: fullRedirectUri };
   }
 
-  async exchangeCode(code: string): Promise<OAuthAuthResponse> {
+  async exchangeCode(code: string, expectedRedirectUri?: string): Promise<OAuthAuthResponse> {
+    if (!code || typeof code !== 'string') {
+      throw new AppError('Código de autorização inválido', 400);
+    }
+
     const record = OAuthLoginUseCase.codeStore.get(code);
     if (!record) {
       throw new AppError('Código de autorização inválido ou já utilizado', 400);
@@ -109,6 +164,13 @@ export class OAuthLoginUseCase {
 
     if (Date.now() > record.expiresAt) {
       throw new AppError('Código de autorização expirado. Realize o login novamente.', 400);
+    }
+
+    if (expectedRedirectUri) {
+      const normalizedExpected = this.validateRedirectUri(expectedRedirectUri);
+      if (normalizedExpected !== record.redirectUri) {
+        throw new AppError('Redirect URI divergente na troca do código OAuth2', 400);
+      }
     }
 
     const token = jwt.sign(
@@ -121,13 +183,13 @@ export class OAuthLoginUseCase {
         tokenType: 'access'
       },
       env.JWT_SECRET,
-      { expiresIn: '1h' }
+      { algorithm: 'HS256', expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
     const refreshToken = jwt.sign(
       { userId: record.userId, tokenType: 'refresh' },
-      env.JWT_SECRET,
-      { expiresIn: '7d' }
+      env.JWT_REFRESH_SECRET,
+      { algorithm: 'HS256', expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
     return {
@@ -152,7 +214,7 @@ export class OAuthLoginUseCase {
       };
     }
 
-    const redirectUri = env.GOOGLE_REDIRECT_URI || 'http://localhost:5173/oauth/callback';
+    const redirectUri = env.GOOGLE_REDIRECT_URI || `${env.FRONTEND_URL}/oauth/callback`;
     const params = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID,
       redirect_uri: redirectUri,
@@ -174,11 +236,12 @@ export class OAuthLoginUseCase {
       throw new AppError('Google OAuth 2.0 não está configurado no servidor (.env incompleto)', 500);
     }
 
-    const redirectUri = env.GOOGLE_REDIRECT_URI || 'http://localhost:5173/oauth/callback';
+    const redirectUri = env.GOOGLE_REDIRECT_URI || `${env.FRONTEND_URL}/oauth/callback`;
 
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(10000),
       body: new URLSearchParams({
         code,
         client_id: env.GOOGLE_CLIENT_ID,
@@ -197,7 +260,8 @@ export class OAuthLoginUseCase {
     const tokenData = (await tokenRes.json()) as any;
 
     const userRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      signal: AbortSignal.timeout(10000)
     });
 
     if (!userRes.ok) {
@@ -216,34 +280,32 @@ export class OAuthLoginUseCase {
       throw new AppError('A conta Google não forneceu um endereço de e-mail válido', 400);
     }
 
+    if (googleProfile.email_verified !== true) {
+      throw new AppError('E-mail Google não verificado. Verifique sua conta antes de acessar.', 403);
+    }
+
     const email = googleProfile.email.trim().toLowerCase();
     let user = await this.userRepository.findByEmail(email);
 
     if (!user) {
-      const isSystemAdmin = email === 'admin@smartstock.com';
-      const role = isSystemAdmin ? 'GERENTE' : 'PENDENTE';
-      const active = isSystemAdmin ? true : false;
-
       user = await this.userRepository.save({
         id: uuidv4(),
         name: googleProfile.name || email.split('@')[0],
         email: email,
         passwordHash: 'OAUTH_GOOGLE',
-        role: role,
-        active: active,
+        role: 'PENDENTE',
+        active: false,
         createdAt: new Date(),
         updatedAt: new Date()
       });
 
-      if (!active) {
-        return {
-          provider: 'google',
-          pendingApproval: true,
-          email: user.email,
-          name: user.name,
-          message: 'Conta registrada via Google. Aguardando aprovação do Gerente do armazém.'
-        };
-      }
+      return {
+        provider: 'google',
+        pendingApproval: true,
+        email: user.email,
+        name: user.name,
+        message: 'Conta registrada via Google. Aguardando aprovação do Gerente do armazém.'
+      };
     }
 
     if (!user.active || user.role === 'PENDENTE') {
@@ -267,13 +329,13 @@ export class OAuthLoginUseCase {
         tokenType: 'access'
       },
       env.JWT_SECRET,
-      { expiresIn: '1h' }
+      { algorithm: 'HS256', expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
     const refreshToken = jwt.sign(
       { userId: user.id, tokenType: 'refresh' },
-      env.JWT_SECRET,
-      { expiresIn: '7d' }
+      env.JWT_REFRESH_SECRET,
+      { algorithm: 'HS256', expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
     return {
@@ -292,21 +354,20 @@ export class OAuthLoginUseCase {
   }
 
   async execute(dto: OAuthLoginDTO): Promise<any> {
-    if (!dto.code) {
+    if (!dto || !dto.code || typeof dto.code !== 'string') {
       throw new AppError('Fluxo OAuth2/OIDC requer troca de Authorization Code. Utilize o endpoint de autorização.', 400);
     }
 
-    if (dto.provider === 'google' || !dto.code.startsWith('auth_code_')) {
-      if (dto.provider === 'google') {
-        return this.exchangeGoogleCode(dto.code);
-      }
-      try {
-        return await this.exchangeCode(dto.code);
-      } catch {
-        return await this.exchangeGoogleCode(dto.code);
-      }
+    const provider = (dto.provider || 'openid-connect').toLowerCase();
+
+    if (provider === 'google') {
+      return this.exchangeGoogleCode(dto.code);
     }
 
-    return this.exchangeCode(dto.code);
+    if (provider === 'openid-connect' || provider === 'oidc') {
+      return this.exchangeCode(dto.code, dto.redirectUri);
+    }
+
+    throw new AppError(`Provedor OAuth não suportado: ${dto.provider}`, 400);
   }
 }

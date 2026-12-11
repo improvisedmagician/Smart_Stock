@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Warehouse, Loader2, ShieldCheck, UserCheck, Info, X } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -11,13 +11,20 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const { login } = useAuth();
+  const { login, isAuthenticated, isGerente } = useAuth();
   const navigate = useNavigate();
+  const showDemoCredentials = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === 'true';
+
+  if (isAuthenticated) {
+    return <Navigate to={isGerente ? '/dashboard' : '/batches'} replace />;
+  }
 
   const handleGoogleLogin = async () => {
     setGoogleLoading(true);
     try {
-      const res = await authApi.getGoogleAuthUrl('google');
+      const oauthState = `google:${crypto.randomUUID()}`;
+      sessionStorage.setItem('oauth_state', oauthState);
+      const res = await authApi.getGoogleAuthUrl(oauthState);
       if (res.data.configured && res.data.url) {
         window.location.href = res.data.url;
       } else {
@@ -34,7 +41,7 @@ export default function Login() {
     e.preventDefault();
     setLoading(true);
     try {
-      const res = await authApi.login({ email, password });
+      const res = await authApi.login({ email: email.trim().toLowerCase(), password });
       login(res.data.token, res.data.user, res.data.refreshToken);
       toast.success(`Bem-vindo(a), ${res.data.user.name || res.data.user.email}!`);
       const targetRoute = res.data.user.role === 'GERENTE' ? '/dashboard' : '/batches';
@@ -103,44 +110,48 @@ export default function Login() {
           </button>
         </form>
 
-        {/* Separador */}
-        <div className="relative my-5">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-gray-200" />
-          </div>
-          <div className="relative flex justify-center text-xs uppercase">
-            <span className="bg-white px-2 text-gray-400 font-semibold tracking-wider">Acesso Rápido de Teste</span>
-          </div>
-        </div>
-
-        {/* Botões de Preenchimento Rápido */}
-        <div className="grid grid-cols-2 gap-2 mb-4">
-          <button
-            type="button"
-            onClick={() => fillCredentials('admin@smartstock.com', 'admin123')}
-            className="flex flex-col items-start p-2.5 bg-blue-50/60 hover:bg-blue-50 border border-blue-200 rounded-xl transition-all text-left group"
-          >
-            <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900 mb-0.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-              Gerente
+        {showDemoCredentials && (
+          <>
+            {/* Separador */}
+            <div className="relative my-5">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-gray-200" />
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-white px-2 text-gray-400 font-semibold tracking-wider">Acesso Rápido de Teste</span>
+              </div>
             </div>
-            <span className="text-[10px] text-blue-700 font-mono truncate w-full">admin@smartstock.com</span>
-            <span className="text-[10px] text-gray-500 font-mono">admin123</span>
-          </button>
 
-          <button
-            type="button"
-            onClick={() => fillCredentials('operador@smartstock.com', 'operador123')}
-            className="flex flex-col items-start p-2.5 bg-amber-50/60 hover:bg-amber-50 border border-amber-200 rounded-xl transition-all text-left group"
-          >
-            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 mb-0.5">
-              <UserCheck className="w-3.5 h-3.5 text-amber-600" />
-              Operador
+            {/* Botões de Preenchimento Rápido */}
+            <div className="grid grid-cols-2 gap-2 mb-4">
+              <button
+                type="button"
+                onClick={() => fillCredentials('admin@smartstock.com', 'admin123')}
+                className="flex flex-col items-start p-2.5 bg-blue-50/60 hover:bg-blue-50 border border-blue-200 rounded-xl transition-all text-left group"
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900 mb-0.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                  Gerente
+                </div>
+                <span className="text-[10px] text-blue-700 font-mono truncate w-full">admin@smartstock.com</span>
+                <span className="text-[10px] text-gray-500 font-mono">admin123</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fillCredentials('operador@smartstock.com', 'operador123')}
+                className="flex flex-col items-start p-2.5 bg-amber-50/60 hover:bg-amber-50 border border-amber-200 rounded-xl transition-all text-left group"
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 mb-0.5">
+                  <UserCheck className="w-3.5 h-3.5 text-amber-600" />
+                  Operador
+                </div>
+                <span className="text-[10px] text-amber-700 font-mono truncate w-full">operador@smartstock.com</span>
+                <span className="text-[10px] text-gray-500 font-mono">operador123</span>
+              </button>
             </div>
-            <span className="text-[10px] text-amber-700 font-mono truncate w-full">operador@smartstock.com</span>
-            <span className="text-[10px] text-gray-500 font-mono">operador123</span>
-          </button>
-        </div>
+          </>
+        )}
 
         {/* Separador de Autenticação Federada */}
         <div className="relative my-4">
@@ -179,7 +190,7 @@ export default function Login() {
 
       {/* Modal Instrucional de Configuração do Google OAuth */}
       {showGoogleModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2 text-slate-900 font-bold text-base">

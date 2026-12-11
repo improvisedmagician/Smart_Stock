@@ -1,3 +1,7 @@
+jest.mock('../src/shared/middleware/audit.middleware', () => ({
+  logAudit: jest.fn().mockResolvedValue(undefined)
+}));
+
 import { LocationRepositoryPort } from '../src/modules/inventory/domain/ports/LocationRepository.port';
 import { CarrierRepositoryPort } from '../src/modules/inventory/domain/ports/CarrierRepository.port';
 import { ClientRepositoryPort } from '../src/modules/inventory/domain/ports/ClientRepository.port';
@@ -162,5 +166,40 @@ describe('Auxiliary Modules: Locations, Carriers, Clients & Movements', () => {
     const listUseCase = new ListMovementsUseCase(mockMoveRepo);
     const list = await listUseCase.execute();
     expect(list).toHaveLength(1);
+
+    await expect(
+      recordUseCase.execute({
+        batchId: 'batch-kardex-1',
+        userId: 'user-op',
+        type: 'ENTRADA',
+        quantity: 1.5
+      })
+    ).rejects.toThrow('número inteiro');
+  });
+
+  it('deve rejeitar CNPJ ou CPF inválidos em Transportadoras e Clientes', async () => {
+    const mockCarrierRepo: CarrierRepositoryPort = {
+      findAll: jest.fn(),
+      findById: jest.fn(),
+      findByCnpj: jest.fn(),
+      save: jest.fn(),
+      delete: jest.fn()
+    };
+    const createCarrier = new CreateCarrierUseCase(mockCarrierRepo);
+    await expect(createCarrier.execute({ cnpj: '123', name: 'Invalida' })).rejects.toThrow(
+      'CNPJ da transportadora deve conter exatamente 14 dígitos numéricos'
+    );
+
+    const mockClientRepo: ClientRepositoryPort = {
+      findAll: jest.fn(),
+      findById: jest.fn(),
+      findByDocument: jest.fn(),
+      save: jest.fn(),
+      delete: jest.fn()
+    };
+    const createClient = new CreateClientUseCase(mockClientRepo);
+    await expect(createClient.execute({ document: '123', name: 'Invalido' })).rejects.toThrow(
+      'CPF (11 dígitos) ou CNPJ (14 dígitos) do cliente inválido'
+    );
   });
 });

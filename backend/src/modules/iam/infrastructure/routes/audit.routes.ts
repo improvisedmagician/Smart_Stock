@@ -6,14 +6,19 @@ import { requireRole } from '../../../../shared/middleware/rbac.middleware';
 const router = Router();
 
 router.use(authMiddleware);
-router.get('/', requireRole('GERENTE'), async (req, res) => {
+router.get('/', requireRole('GERENTE'), async (req, res, next) => {
   try {
+    const page = Math.max(1, parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit ?? '100'), 10) || 100));
+    const offset = (page - 1) * limit;
+
     const result = await pgPool.query(
-      "SELECT * FROM tb_log_auditoria ORDER BY criado_em DESC LIMIT 100"
+      'SELECT * FROM tb_log_auditoria ORDER BY criado_em DESC LIMIT $1 OFFSET $2',
+      [limit, offset]
     );
     res.json(result.rows);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch audit logs' });
+    next(error);
   }
 });
 

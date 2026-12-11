@@ -75,4 +75,27 @@ describe('FEFOService', () => {
     expect(allocations).toHaveLength(1);
     expect(allocations[0].batchId).toBe('b2');
   });
+
+  it.each([NaN, 0, -5, 1.5])('Should throw AppError for invalid requested quantity: %p', (invalidQty) => {
+    const batches: Batch[] = [
+      { ...baseBatch, id: 'b1', batchNumber: 'B1', expiryDate: futureDate, currentQuantity: 10, status: 'DISPONIVEL' }
+    ];
+
+    expect(() => FEFOService.allocate(batches, invalidQty)).toThrow(AppError);
+  });
+
+  it('Should allocate non-perishable (null expiryDate) batches after dated batches', () => {
+    const batches: Batch[] = [
+      { ...baseBatch, id: 'b-null', batchNumber: 'B-NULL', expiryDate: null, currentQuantity: 10, status: 'DISPONIVEL' },
+      { ...baseBatch, id: 'b-dated', batchNumber: 'B-DATED', expiryDate: futureDate, currentQuantity: 5, status: 'DISPONIVEL' }
+    ];
+
+    const allocations = FEFOService.allocate(batches, 8);
+    expect(allocations).toHaveLength(2);
+    expect(allocations[0].batchId).toBe('b-dated');
+    expect(allocations[0].quantityToPick).toBe(5);
+    expect(allocations[1].batchId).toBe('b-null');
+    expect(allocations[1].expiryDate).toBeNull();
+    expect(allocations[1].quantityToPick).toBe(3);
+  });
 });

@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
 import { movementsApi, inspectionsApi, batchesApi, locationsApi, carriersApi, clientsApi, categoriesApi } from '../services/api';
 import { StockMovement, QualityInspection, Batch, Location, Carrier, Client, Category } from '../types';
+import { useAuth } from '../contexts/AuthContext';
+import { toArray, formatLocalDate, formatLocalDateTime } from '../utils/dates';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Skeleton } from '../components/ui/Skeleton';
 import {
@@ -16,11 +19,13 @@ import {
   Plus,
   CheckCircle2,
   XCircle,
-  RefreshCw
+  RefreshCw,
+  Trash2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function Operations() {
+  const { isGerente } = useAuth();
   const [activeTab, setActiveTab] = useState<'kardex' | 'inspections' | 'locations' | 'carriers' | 'clients' | 'categories'>('kardex');
   const [loading, setLoading] = useState(false);
 
@@ -45,32 +50,40 @@ export default function Operations() {
   const [submittingAdd, setSubmittingAdd] = useState(false);
   const [formData, setFormData] = useState<any>({});
 
+  // Modal de Exclusão Auxiliar
+  const [deleteTarget, setDeleteTarget] = useState<{
+    type: 'locations' | 'carriers' | 'clients' | 'categories';
+    id: string;
+    label: string;
+  } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const loadData = async () => {
     setLoading(true);
     try {
       if (activeTab === 'kardex') {
         const res = await movementsApi.list(100);
-        setMovements(Array.isArray(res.data) ? res.data : res.data?.data || []);
+        setMovements(toArray<StockMovement>(res.data));
       } else if (activeTab === 'inspections') {
         const [inspRes, batchRes] = await Promise.all([
           inspectionsApi.list(),
           batchesApi.list()
         ]);
-        setInspections(Array.isArray(inspRes.data) ? inspRes.data : inspRes.data?.data || []);
-        const allBatches: Batch[] = Array.isArray(batchRes.data) ? batchRes.data : batchRes.data?.data || [];
+        setInspections(toArray<QualityInspection>(inspRes.data));
+        const allBatches = toArray<Batch>(batchRes.data);
         setQuarantineBatches(allBatches.filter(b => b.status === 'QUARENTENA'));
       } else if (activeTab === 'locations') {
         const res = await locationsApi.list();
-        setLocations(Array.isArray(res.data) ? res.data : res.data?.data || []);
+        setLocations(toArray<Location>(res.data));
       } else if (activeTab === 'carriers') {
         const res = await carriersApi.list();
-        setCarriers(Array.isArray(res.data) ? res.data : res.data?.data || []);
+        setCarriers(toArray<Carrier>(res.data));
       } else if (activeTab === 'clients') {
         const res = await clientsApi.list();
-        setClients(Array.isArray(res.data) ? res.data : res.data?.data || []);
+        setClients(toArray<Client>(res.data));
       } else if (activeTab === 'categories') {
         const res = await categoriesApi.list();
-        setCategories(Array.isArray(res.data) ? res.data : res.data?.data || []);
+        setCategories(toArray<Category>(res.data));
       }
     } catch {
       toast.error('Erro ao carregar dados da operação');
@@ -78,6 +91,15 @@ export default function Operations() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    batchesApi.list()
+      .then((res) => {
+        const allBatches = toArray<Batch>(res.data);
+        setQuarantineBatches(allBatches.filter(b => b.status === 'QUARENTENA'));
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -137,6 +159,29 @@ export default function Operations() {
     }
   };
 
+  const executeDeleteAuxiliary = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    try {
+      if (deleteTarget.type === 'locations') {
+        await locationsApi.delete(deleteTarget.id);
+      } else if (deleteTarget.type === 'carriers') {
+        await carriersApi.delete(deleteTarget.id);
+      } else if (deleteTarget.type === 'clients') {
+        await clientsApi.delete(deleteTarget.id);
+      } else if (deleteTarget.type === 'categories') {
+        await categoriesApi.delete(Number(deleteTarget.id));
+      }
+      toast.success('Registro excluído com sucesso!');
+      setDeleteTarget(null);
+      await loadData();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Erro ao excluir registro');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Header */}
@@ -152,7 +197,7 @@ export default function Operations() {
             <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Atualizar
           </Button>
-          {['locations', 'carriers', 'clients', 'categories'].includes(activeTab) && (
+          {isGerente && ['locations', 'carriers', 'clients', 'categories'].includes(activeTab) && (
             <Button variant="primary" onClick={() => { setFormData({}); setAddModalOpen(true); }}>
               <Plus className="w-4 h-4 mr-2" />
               Novo Cadastro
@@ -166,7 +211,7 @@ export default function Operations() {
         <button
           onClick={() => setActiveTab('kardex')}
           className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors flex items-center gap-2 ${
-            activeTab === 'kardex' ? 'bg-primary text-white shadow-xs' : 'text-gray-600 hover:bg-gray-100'
+            activeTab === 'kardex' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
           }`}
         >
           <ArrowLeftRight className="w-4 h-4" />
@@ -175,7 +220,7 @@ export default function Operations() {
         <button
           onClick={() => setActiveTab('inspections')}
           className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors flex items-center gap-2 ${
-            activeTab === 'inspections' ? 'bg-primary text-white shadow-xs' : 'text-gray-600 hover:bg-gray-100'
+            activeTab === 'inspections' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
           }`}
         >
           <ClipboardCheck className="w-4 h-4" />
@@ -189,7 +234,7 @@ export default function Operations() {
         <button
           onClick={() => setActiveTab('locations')}
           className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors flex items-center gap-2 ${
-            activeTab === 'locations' ? 'bg-primary text-white shadow-xs' : 'text-gray-600 hover:bg-gray-100'
+            activeTab === 'locations' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
           }`}
         >
           <MapPin className="w-4 h-4" />
@@ -198,7 +243,7 @@ export default function Operations() {
         <button
           onClick={() => setActiveTab('carriers')}
           className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors flex items-center gap-2 ${
-            activeTab === 'carriers' ? 'bg-primary text-white shadow-xs' : 'text-gray-600 hover:bg-gray-100'
+            activeTab === 'carriers' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
           }`}
         >
           <Truck className="w-4 h-4" />
@@ -207,7 +252,7 @@ export default function Operations() {
         <button
           onClick={() => setActiveTab('clients')}
           className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors flex items-center gap-2 ${
-            activeTab === 'clients' ? 'bg-primary text-white shadow-xs' : 'text-gray-600 hover:bg-gray-100'
+            activeTab === 'clients' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
           }`}
         >
           <Building2 className="w-4 h-4" />
@@ -216,7 +261,7 @@ export default function Operations() {
         <button
           onClick={() => setActiveTab('categories')}
           className={`px-4 py-2 text-sm font-semibold rounded-lg transition-colors flex items-center gap-2 ${
-            activeTab === 'categories' ? 'bg-primary text-white shadow-xs' : 'text-gray-600 hover:bg-gray-100'
+            activeTab === 'categories' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'
           }`}
         >
           <Tag className="w-4 h-4" />
@@ -235,7 +280,7 @@ export default function Operations() {
         <>
           {/* TAB 1: KARDEX */}
           {activeTab === 'kardex' && (
-            <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
               {movements.length === 0 ? (
                 <EmptyState
                   icon={ArrowLeftRight}
@@ -263,7 +308,7 @@ export default function Operations() {
                         return (
                           <tr key={mov.id} className="hover:bg-gray-50/50">
                             <td className="px-6 py-4 whitespace-nowrap text-gray-600 font-mono text-xs">
-                              {new Date(mov.movementDate).toLocaleString('pt-BR')}
+                              {formatLocalDateTime(mov.movementDate)}
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap">
                               <Badge variant={typeBadgeVariant}>{mov.type}</Badge>
@@ -291,7 +336,7 @@ export default function Operations() {
           {activeTab === 'inspections' && (
             <div className="space-y-6">
               {/* Lotes em Quarentena Aguardando Inspeção */}
-              <div className="bg-white rounded-xl shadow-xs border border-gray-200 p-6 space-y-4">
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="font-bold text-gray-900 text-lg">Lotes em Quarentena</h3>
@@ -316,20 +361,24 @@ export default function Operations() {
                       <div key={b.id} className="p-4 border border-amber-200 bg-amber-50/50 rounded-xl flex items-center justify-between">
                         <div>
                           <span className="font-mono font-bold text-gray-900 block">{b.batchNumber}</span>
-                          <span className="text-xs text-gray-600 block">Qtd: {b.currentQuantity} un • Vence em: {new Date(b.expiryDate).toLocaleDateString('pt-BR')}</span>
+                          <span className="text-xs text-gray-600 block">Qtd: {b.currentQuantity} un • Validade: {b.expiryDate ? formatLocalDate(b.expiryDate) : 'Sem validade'}</span>
                           <span className="mt-1 inline-block"><Badge variant="warning">QUARENTENA</Badge></span>
                         </div>
-                        <Button
-                          variant="primary"
-                          onClick={() => {
-                            setSelectedBatch(b);
-                            setInspectApproved(true);
-                            setInspectNotes('');
-                            setInspectModalOpen(true);
-                          }}
-                        >
-                          Inspecionar
-                        </Button>
+                        {isGerente ? (
+                          <Button
+                            variant="primary"
+                            onClick={() => {
+                              setSelectedBatch(b);
+                              setInspectApproved(true);
+                              setInspectNotes('');
+                              setInspectModalOpen(true);
+                            }}
+                          >
+                            Inspecionar
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-gray-500 font-medium">Requer perfil Gerente</span>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -337,7 +386,7 @@ export default function Operations() {
               </div>
 
               {/* Histórico de Laudos */}
-              <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <div className="p-4 border-b border-gray-100 bg-gray-50">
                   <h4 className="font-bold text-gray-800 text-sm">Histórico de Laudos de Qualidade</h4>
                 </div>
@@ -363,7 +412,7 @@ export default function Operations() {
                         {inspections.map((insp) => (
                           <tr key={insp.id} className="hover:bg-gray-50/50">
                             <td className="px-6 py-4 whitespace-nowrap text-gray-600 font-mono text-xs">
-                              {new Date(insp.inspectionDate).toLocaleString('pt-BR')}
+                              {formatLocalDateTime(insp.inspectionDate)}
                             </td>
                             <td className="px-6 py-4 whitespace-nowrap font-mono text-xs font-semibold text-gray-900">
                               {insp.batchId}
@@ -391,14 +440,14 @@ export default function Operations() {
 
           {/* TAB 3: LOCALIZAÇÕES */}
           {activeTab === 'locations' && (
-            <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
               {locations.length === 0 ? (
                 <EmptyState
                   icon={MapPin}
                   title="Nenhuma localização cadastrada"
                   description="Cadastre corredores e prateleiras para endereçamento inteligente no armazém."
-                  actionText="Cadastrar Localização"
-                  onAction={() => { setFormData({}); setAddModalOpen(true); }}
+                  actionText={isGerente ? 'Cadastrar Localização' : undefined}
+                  onAction={isGerente ? () => { setFormData({}); setAddModalOpen(true); } : undefined}
                 />
               ) : (
                 <div className="overflow-x-auto">
@@ -408,6 +457,7 @@ export default function Operations() {
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Corredor</th>
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Prateleira</th>
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Descrição</th>
+                        {isGerente && <th className="px-6 py-3 text-right font-semibold text-gray-500 uppercase tracking-wider">Ações</th>}
                       </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
@@ -422,6 +472,18 @@ export default function Operations() {
                           <td className="px-6 py-4 text-xs text-gray-500">
                             {loc.description || '—'}
                           </td>
+                          {isGerente && (
+                            <td className="px-6 py-4 whitespace-nowrap text-right">
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget({ type: 'locations', id: loc.id, label: `${loc.aisle} / ${loc.shelf}` })}
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                title="Excluir localização"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -433,14 +495,14 @@ export default function Operations() {
 
           {/* TAB 4: TRANSPORTADORAS */}
           {activeTab === 'carriers' && (
-            <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
               {carriers.length === 0 ? (
                 <EmptyState
                   icon={Truck}
                   title="Nenhuma transportadora cadastrada"
                   description="Cadastre empresas transportadoras para vincular às ordens de expedição."
-                  actionText="Cadastrar Transportadora"
-                  onAction={() => { setFormData({}); setAddModalOpen(true); }}
+                  actionText={isGerente ? 'Cadastrar Transportadora' : undefined}
+                  onAction={isGerente ? () => { setFormData({}); setAddModalOpen(true); } : undefined}
                 />
               ) : (
                 <div className="overflow-x-auto">
@@ -450,6 +512,7 @@ export default function Operations() {
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Nome / Razão Social</th>
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">CNPJ</th>
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Telefone</th>
+                        {isGerente && <th className="px-6 py-3 text-right font-semibold text-gray-500 uppercase tracking-wider">Ações</th>}
                       </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
@@ -464,6 +527,18 @@ export default function Operations() {
                           <td className="px-6 py-4 whitespace-nowrap text-xs text-gray-500">
                             {c.phone || '—'}
                           </td>
+                          {isGerente && (
+                            <td className="px-6 py-4 whitespace-nowrap text-right">
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget({ type: 'carriers', id: c.id, label: c.name })}
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                title="Excluir transportadora"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -475,14 +550,14 @@ export default function Operations() {
 
           {/* TAB 5: CLIENTES */}
           {activeTab === 'clients' && (
-            <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
               {clients.length === 0 ? (
                 <EmptyState
                   icon={Building2}
                   title="Nenhum cliente cadastrado"
                   description="Cadastre clientes ou destinatários de distribuição física das saídas."
-                  actionText="Cadastrar Cliente"
-                  onAction={() => { setFormData({}); setAddModalOpen(true); }}
+                  actionText={isGerente ? 'Cadastrar Cliente' : undefined}
+                  onAction={isGerente ? () => { setFormData({}); setAddModalOpen(true); } : undefined}
                 />
               ) : (
                 <div className="overflow-x-auto">
@@ -493,6 +568,7 @@ export default function Operations() {
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Documento</th>
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Email</th>
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Telefone</th>
+                        {isGerente && <th className="px-6 py-3 text-right font-semibold text-gray-500 uppercase tracking-wider">Ações</th>}
                       </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
@@ -510,6 +586,18 @@ export default function Operations() {
                           <td className="px-6 py-4 whitespace-nowrap text-xs text-gray-500">
                             {cli.phone || '—'}
                           </td>
+                          {isGerente && (
+                            <td className="px-6 py-4 whitespace-nowrap text-right">
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget({ type: 'clients', id: cli.id, label: cli.name })}
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                title="Excluir cliente"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -521,14 +609,14 @@ export default function Operations() {
 
           {/* TAB 6: CATEGORIAS */}
           {activeTab === 'categories' && (
-            <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
               {categories.length === 0 ? (
                 <EmptyState
                   icon={Tag}
                   title="Nenhuma categoria cadastrada"
                   description="Cadastre categorias para classificação dos produtos do estoque."
-                  actionText="Cadastrar Categoria"
-                  onAction={() => { setFormData({}); setAddModalOpen(true); }}
+                  actionText={isGerente ? 'Cadastrar Categoria' : undefined}
+                  onAction={isGerente ? () => { setFormData({}); setAddModalOpen(true); } : undefined}
                 />
               ) : (
                 <div className="overflow-x-auto">
@@ -538,6 +626,7 @@ export default function Operations() {
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">ID</th>
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Nome</th>
                         <th className="px-6 py-3 text-left font-semibold text-gray-500 uppercase tracking-wider">Descrição</th>
+                        {isGerente && <th className="px-6 py-3 text-right font-semibold text-gray-500 uppercase tracking-wider">Ações</th>}
                       </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
@@ -552,6 +641,18 @@ export default function Operations() {
                           <td className="px-6 py-4 text-xs text-gray-500">
                             {cat.description || '—'}
                           </td>
+                          {isGerente && (
+                            <td className="px-6 py-4 whitespace-nowrap text-right">
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget({ type: 'categories', id: String(cat.id), label: cat.name })}
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                title="Excluir categoria"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -779,6 +880,17 @@ export default function Operations() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        isOpen={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={executeDeleteAuxiliary}
+        title="Excluir Registro"
+        message={`Deseja realmente excluir "${deleteTarget?.label}"? Esta ação não pode ser desfeita.`}
+        confirmText="Excluir"
+        loading={isDeleting}
+        variant="danger"
+      />
     </div>
   );
 }

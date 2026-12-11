@@ -13,10 +13,16 @@ export class ProcessPurchaseOrderUseCase {
   /**
    * Processa criacao automatica de Ordem de Compra a partir de evento de estoque de seguranca
    */
-  async execute(data: { productId: string; currentStock?: number; safetyStock?: number; triggeredAt?: string }): Promise<PurchaseOrder | null> {
-    const product = await this.productRepo.findById(data.productId);
+  async execute(data: { productId?: string; id?: string; currentStock?: number; safetyStock?: number; triggeredAt?: string }): Promise<PurchaseOrder | null> {
+    const targetProductId = data?.productId || data?.id;
+    if (!targetProductId || typeof targetProductId !== 'string') {
+      console.warn('[ProcessPurchaseOrderUseCase] Mensagem ignorada: productId ausente.');
+      return null;
+    }
+
+    const product = await this.productRepo.findById(targetProductId);
     if (!product) {
-      console.warn(`[ProcessPurchaseOrderUseCase] Produto ${data.productId} nao localizado no catalogo.`);
+      console.warn(`[ProcessPurchaseOrderUseCase] Produto ${targetProductId} nao localizado no catalogo.`);
       return null;
     }
 
@@ -25,8 +31,16 @@ export class ProcessPurchaseOrderUseCase {
       return null;
     }
 
-    const currentStock = Number(data.currentStock ?? 0);
-    const safetyStock = Number(product.safetyStock ?? data.safetyStock ?? 10);
+    const rawCurrent = Number(data.currentStock ?? 0);
+    const currentStock = Number.isFinite(rawCurrent) && rawCurrent >= 0 ? Math.floor(rawCurrent) : 0;
+
+    const rawSafety = Number(product.safetyStock ?? data.safetyStock ?? 10);
+    const safetyStock = Number.isFinite(rawSafety) && rawSafety >= 0 ? Math.floor(rawSafety) : 0;
+
+    if (safetyStock <= 0) {
+      return null;
+    }
+
     const targetStock = safetyStock * 2;
     const quantityToOrder = Math.max(targetStock - currentStock, safetyStock, 1);
 
@@ -56,8 +70,16 @@ export class ProcessPurchaseOrderUseCase {
       updatedAt: new Date()
     };
 
-    const saved = await this.orderRepo.save(order);
-    console.log(`[ProcessPurchaseOrderUseCase] Ordem de compra emitida: PO-${saved.id.slice(0, 8)}.`);
-    return saved;
+    try {
+      const saved = await this.orderRepo.save(order);
+      console.log(`[ProcessPurchaseOrderUseCase] Ordem de compra emitida: PO-${saved.id.slice(0, 8)}.`);
+      return saved;
+    } catch (err: any) {
+      if (err && err.code === '23505') {
+        const concurrentOrder = await this.orderRepo.findByHash(idempotencyHash);
+        if (concurrentOrder) return concurrentOrder;
+      }
+      throw err;
+    }
   }
 }

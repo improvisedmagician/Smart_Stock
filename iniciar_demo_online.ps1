@@ -9,7 +9,7 @@ Write-Host ""
 
 # 1. Testar conexao com o banco de dados (Supabase)
 Write-Host "[1/3] Verificando status do banco de dados (Supabase)..." -ForegroundColor Yellow
-$pingOutput = node "backend/test-supabase-ping.js" 2>&1
+$pingOutput = node "$PSScriptRoot\backend\test-supabase-ping.js" 2>&1
 $isActive = $pingOutput | Select-String "STATUS: SUPABASE ATIVO E RESPONDENDO"
 
 if (-not $isActive) {
@@ -21,6 +21,23 @@ if (-not $isActive) {
     Write-Host "3. Aguarde 60 segundos e execute este script novamente." -ForegroundColor White
     Write-Host ""
     Read-Host "Pressione ENTER apos reativar no Supabase para tentar novamente..."
+}
+
+$cloudflaredCmd = Get-Command cloudflared -ErrorAction SilentlyContinue
+$cloudflaredPath = if ($cloudflaredCmd) {
+    $cloudflaredCmd.Source
+} elseif (Test-Path "C:\Program Files\cloudflared\cloudflared.exe") {
+    "C:\Program Files\cloudflared\cloudflared.exe"
+} elseif (Test-Path "C:\Program Files (x86)\cloudflared\cloudflared.exe") {
+    "C:\Program Files (x86)\cloudflared\cloudflared.exe"
+} else {
+    $null
+}
+
+if (-not $cloudflaredPath) {
+    Write-Host "[ERRO] O binario 'cloudflared' nao foi encontrado no PATH nem em Program Files." -ForegroundColor Red
+    Write-Host "Instale via 'winget install Cloudflare.cloudflared' e execute novamente." -ForegroundColor Yellow
+    exit 1
 }
 
 # 2. Iniciar Backend
@@ -43,4 +60,4 @@ Write-Host "Pressione CTRL+C quando quiser encerrar a demonstracao." -Foreground
 Write-Host "======================================================" -ForegroundColor Cyan
 Write-Host ""
 
-& "C:\Program Files (x86)\cloudflared\cloudflared.exe" tunnel --url http://localhost:5173
+& $cloudflaredPath tunnel --url http://localhost:5173

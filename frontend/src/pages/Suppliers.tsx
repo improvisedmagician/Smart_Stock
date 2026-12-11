@@ -10,12 +10,14 @@ import { TableSkeletonRows } from '../components/ui/Skeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
 import { suppliersApi } from '../services/api';
+import { toArray } from '../utils/dates';
 
 export default function Suppliers() {
   const { isGerente } = useAuth();
   const [search, setSearch] = useState('');
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState<any>(null);
@@ -26,7 +28,7 @@ export default function Suppliers() {
     setLoading(true);
     try {
       const response = await suppliersApi.list();
-      setSuppliers(response.data);
+      setSuppliers(toArray(response.data));
     } catch (error) {
       toast.error('Erro ao carregar fornecedores');
     } finally {
@@ -68,7 +70,8 @@ export default function Suppliers() {
     const formData = new FormData(e.target as HTMLFormElement);
     const data: any = Object.fromEntries(formData.entries());
     data.leadTimeDays = Number(data.leadTimeDays);
-    
+
+    setSaving(true);
     try {
       if (editingSupplier) {
         await suppliersApi.update(editingSupplier.id, data);
@@ -80,7 +83,9 @@ export default function Suppliers() {
       setIsModalOpen(false);
       fetchSuppliers();
     } catch (error) {
-      toast.error('Erro ao salvar fornecedor');
+      toast.error((error as any)?.response?.data?.error || 'Erro ao salvar fornecedor');
+    } finally {
+      setSaving(false);
     }
   };
   
@@ -179,16 +184,16 @@ export default function Suppliers() {
         onClose={() => setIsModalOpen(false)} 
         title={editingSupplier ? 'Editar Fornecedor' : 'Novo Fornecedor'}
       >
-        <form onSubmit={handleSave} className="space-y-4">
-          <Input name="cnpj" label="CNPJ" defaultValue={editingSupplier?.cnpj} required />
-          <Input name="companyName" label="Razão Social" defaultValue={editingSupplier?.companyName} required />
-          <Input name="leadTimeDays" label="Lead Time (dias)" type="number" defaultValue={editingSupplier?.leadTimeDays} required />
+        <form key={editingSupplier?.id || 'new'} onSubmit={handleSave} className="space-y-4">
+          <Input name="cnpj" label="CNPJ" maxLength={18} defaultValue={editingSupplier?.cnpj} required />
+          <Input name="companyName" label="Razão Social" defaultValue={editingSupplier?.companyName ?? editingSupplier?.razao_social} required />
+          <Input name="leadTimeDays" label="Lead Time (dias)" type="number" min={1} defaultValue={editingSupplier?.leadTimeDays ?? editingSupplier?.lead_time_dias} required />
           
           <div className="flex justify-end gap-2 pt-4">
             <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
               Cancelar
             </Button>
-            <Button type="submit">
+            <Button type="submit" loading={saving}>
               Salvar
             </Button>
           </div>

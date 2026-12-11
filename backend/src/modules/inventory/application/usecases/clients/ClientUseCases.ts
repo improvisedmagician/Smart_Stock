@@ -14,22 +14,38 @@ export class CreateClientUseCase {
   constructor(private clientRepo: ClientRepositoryPort) {}
 
   async execute(data: { document: string; name: string; email?: string; phone?: string }): Promise<Client> {
-    if (!data.document || !data.document.trim()) {
+    if (!data || !data.document || !data.document.trim()) {
       throw new AppError('CPF/CNPJ do cliente é obrigatório', 400);
+    }
+    const cleanDoc = data.document.replace(/\D/g, '');
+    if (cleanDoc.length !== 11 && cleanDoc.length !== 14) {
+      throw new AppError('CPF (11 dígitos) ou CNPJ (14 dígitos) do cliente inválido', 400);
     }
     if (!data.name || !data.name.trim()) {
       throw new AppError('Nome do cliente é obrigatório', 400);
     }
-    const cleanDoc = data.document.replace(/\D/g, '');
+    const name = data.name.trim();
+    if (name.length > 150) {
+      throw new AppError('Nome do cliente deve ter no máximo 150 caracteres', 400);
+    }
+    const email = data.email?.trim();
+    if (email && email.length > 150) {
+      throw new AppError('E-mail do cliente deve ter no máximo 150 caracteres', 400);
+    }
+    const phone = data.phone?.trim();
+    if (phone && phone.length > 20) {
+      throw new AppError('Telefone do cliente deve ter no máximo 20 caracteres', 400);
+    }
+
     const existing = await this.clientRepo.findByDocument(cleanDoc);
     if (existing) {
       throw new AppError('Já existe um cliente cadastrado com este documento', 409);
     }
     return this.clientRepo.save({
       document: cleanDoc,
-      name: data.name.trim(),
-      email: data.email?.trim(),
-      phone: data.phone?.trim()
+      name,
+      email,
+      phone
     });
   }
 }

@@ -12,7 +12,9 @@ export default function OAuthCallback() {
 
   const code = searchParams.get('code');
   const state = searchParams.get('state');
-  const isGoogle = state === 'google';
+  const oauthError = searchParams.get('error');
+  const oauthErrorDesc = searchParams.get('error_description');
+  const isGoogle = Boolean(state && (state === 'google' || state.startsWith('google:')));
 
   const [statusText, setStatusText] = useState(
     isGoogle ? 'Validando autenticação junto ao Google Identity...' : 'Autenticando sessão corporativa...'
@@ -25,9 +27,23 @@ export default function OAuthCallback() {
     if (executedRef.current) return;
     executedRef.current = true;
 
+    if (oauthError) {
+      setErrorMsg(oauthErrorDesc || `Erro retornado pelo provedor OAuth: ${oauthError}`);
+      return;
+    }
+
     if (!code) {
       setErrorMsg('Código de autorização não identificado na resposta do IdP.');
       return;
+    }
+
+    if (isGoogle) {
+      const expectedState = sessionStorage.getItem('oauth_state');
+      sessionStorage.removeItem('oauth_state');
+      if (expectedState && state !== expectedState) {
+        setErrorMsg('Estado OAuth inválido ou expirado. Tente fazer login novamente.');
+        return;
+      }
     }
 
     const exchangeCode = async () => {
@@ -51,6 +67,10 @@ export default function OAuthCallback() {
         }
 
         const { token, refreshToken, user } = res.data;
+        if (!token || !user) {
+          setErrorMsg('Resposta de autenticação incompleta do servidor.');
+          return;
+        }
         login(token, user, refreshToken);
         toast.success(`Acesso concedido via ${res.data.provider === 'google' ? 'Google' : 'SSO'}! Bem-vindo(a), ${user.name}!`);
 
@@ -64,7 +84,7 @@ export default function OAuthCallback() {
     };
 
     exchangeCode();
-  }, [code, isGoogle, login, navigate]);
+  }, [code, state, oauthError, oauthErrorDesc, isGoogle, login, navigate]);
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col justify-center items-center p-4">

@@ -5,13 +5,16 @@ import { Badge } from '../components/ui/Badge';
 import { Modal } from '../components/ui/Modal';
 import { Input } from '../components/ui/Input';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { TableSkeletonRows } from '../components/ui/Skeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { toast } from 'react-hot-toast';
 import { authApi } from '../services/api';
+import { toArray, formatLocalDate } from '../utils/dates';
 
 export default function Users() {
   const { isGerente, user: currentUser } = useAuth();
   const [users, setUsers] = useState<any[]>([]);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -24,20 +27,26 @@ export default function Users() {
   } | null>(null);
   const [isConfirmLoading, setIsConfirmLoading] = useState(false);
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (): Promise<boolean> => {
     try {
       const response = await authApi.listUsers();
-      setUsers(response.data);
-    } catch (error) {
+      setUsers(toArray(response.data));
+      return true;
+    } catch {
       toast.error('Erro ao carregar usuários');
+      return false;
+    } finally {
+      setInitialLoading(false);
     }
   };
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    await fetchUsers();
+    const ok = await fetchUsers();
     setRefreshing(false);
-    toast.success('Lista de usuários atualizada');
+    if (ok) {
+      toast.success('Lista de usuários atualizada');
+    }
   };
 
   useEffect(() => {
@@ -149,30 +158,31 @@ export default function Users() {
                 </p>
               </div>
             </div>
-            <Badge variant="warning">{pendingUsers.length} pendente{pendingUsers.length > 1 ? 's' : ''}</Badge>
+            <Badge variant="warning">{pendingUsers.length} pendente{pendingUsers.length !== 1 ? 's' : ''}</Badge>
           </div>
 
-          <div className="bg-white rounded-xl border border-amber-200 overflow-hidden shadow-xs">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-amber-50/30 text-gray-600 text-xs uppercase tracking-wider border-b border-amber-100">
-                  <th className="p-4 pl-6 font-semibold">Nome</th>
-                  <th className="p-4 font-semibold">E-mail Corporativo</th>
-                  <th className="p-4 font-semibold">Data da Solicitação</th>
-                  <th className="p-4 font-semibold">Nível de Acesso a Conceder</th>
-                  <th className="p-4 pr-6 font-semibold text-right">Ação</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-amber-100 text-sm">
-                {pendingUsers.map(user => {
-                  const role = selectedRoles[user.id] || 'OPERADOR';
-                  const isProcessing = actionLoading === user.id;
+          <div className="bg-white rounded-xl border border-amber-200 overflow-hidden shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-amber-50/30 text-gray-600 text-xs uppercase tracking-wider border-b border-amber-100">
+                    <th className="p-4 pl-6 font-semibold">Nome</th>
+                    <th className="p-4 font-semibold">E-mail Corporativo</th>
+                    <th className="p-4 font-semibold">Data da Solicitação</th>
+                    <th className="p-4 font-semibold">Nível de Acesso a Conceder</th>
+                    <th className="p-4 pr-6 font-semibold text-right">Ação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-amber-100 text-sm">
+                  {pendingUsers.map(user => {
+                    const role = selectedRoles[user.id] || 'OPERADOR';
+                    const isProcessing = actionLoading === user.id;
 
-                  return (
-                    <tr key={user.id} className="hover:bg-amber-50/20 transition-colors">
-                      <td className="p-4 pl-6 font-medium text-gray-900">{user.name}</td>
-                      <td className="p-4 text-gray-600 font-mono text-xs">{user.email}</td>
-                      <td className="p-4 text-gray-600">{new Date(user.createdAt).toLocaleDateString('pt-BR')}</td>
+                    return (
+                      <tr key={user.id} className="hover:bg-amber-50/20 transition-colors">
+                        <td className="p-4 pl-6 font-medium text-gray-900">{user.name}</td>
+                        <td className="p-4 text-gray-600 font-mono text-xs">{user.email}</td>
+                        <td className="p-4 text-gray-600">{formatLocalDate(user.createdAt)}</td>
                       <td className="p-4">
                         <select
                           value={role}
@@ -211,7 +221,8 @@ export default function Users() {
                   );
                 })}
               </tbody>
-            </table>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -223,7 +234,7 @@ export default function Users() {
             <h2 className="text-lg font-bold text-gray-900">Usuários Ativos no Sistema</h2>
             <p className="text-xs text-gray-500">Contas autorizadas a operar e consultar o Smart Stock WMS.</p>
           </div>
-          <Badge variant="neutral">{activeUsers.length} ativo{activeUsers.length > 1 ? 's' : ''}</Badge>
+          <Badge variant="neutral">{activeUsers.length} ativo{activeUsers.length !== 1 ? 's' : ''}</Badge>
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -240,7 +251,9 @@ export default function Users() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 text-sm">
-                {activeUsers.map(u => {
+                {initialLoading ? (
+                  <TableSkeletonRows rows={4} columns={6} />
+                ) : activeUsers.map(u => {
                   const isCurrentAdmin = u.email === 'admin@smartstock.com' || u.id === currentUser?.id;
                   const isProcessing = actionLoading === u.id;
 
@@ -264,7 +277,7 @@ export default function Users() {
                           </span>
                         </Badge>
                       </td>
-                      <td className="p-4 text-gray-600">{new Date(u.createdAt).toLocaleDateString('pt-BR')}</td>
+                      <td className="p-4 text-gray-600">{formatLocalDate(u.createdAt)}</td>
                       <td className="p-4 pr-6 text-right">
                         {!isCurrentAdmin && (
                           <Button
@@ -282,7 +295,7 @@ export default function Users() {
                     </tr>
                   );
                 })}
-                {activeUsers.length === 0 && (
+                {!initialLoading && activeUsers.length === 0 && (
                   <tr>
                     <td colSpan={6} className="p-8 text-center text-gray-400">Nenhum usuário ativo encontrado.</td>
                   </tr>

@@ -1,3 +1,7 @@
+jest.mock('../src/shared/middleware/audit.middleware', () => ({
+  logAudit: jest.fn().mockResolvedValue(undefined)
+}));
+
 import { InspectionRepositoryPort } from '../src/modules/inventory/domain/ports/InspectionRepository.port';
 import { BatchRepositoryPort } from '../src/modules/inventory/domain/ports/BatchRepository.port';
 import { Batch } from '../src/modules/inventory/domain/entities/Batch';
@@ -19,8 +23,8 @@ describe('InspectionUseCases', () => {
         id: 'batch-quarantine-1',
         productId: 'prod-1',
         batchNumber: 'LOT-QUARANTINE',
-        manufactureDate: new Date('2026-11-01'),
-        expiryDate: new Date('2026-11-20'),
+        manufactureDate: new Date(Date.now() - 10 * 86400000),
+        expiryDate: new Date(Date.now() + 90 * 86400000),
         initialQuantity: 100,
         currentQuantity: 100,
         status: 'QUARENTENA',
@@ -104,5 +108,31 @@ describe('InspectionUseCases', () => {
     const list = await listUseCase.execute();
     expect(list).toHaveLength(1);
     expect(list[0].batchId).toBe('batch-quarantine-1');
+  });
+
+  it('deve rejeitar inspeção quando o lote não estiver em QUARENTENA', async () => {
+    mockBatches[0].status = 'DISPONIVEL';
+    const useCase = new ExecuteInspectionUseCase(mockInspectionRepo, mockBatchRepo);
+
+    await expect(
+      useCase.execute({
+        batchId: 'batch-quarantine-1',
+        inspectorId: 'user-inspector-1',
+        approved: true
+      })
+    ).rejects.toThrow('Apenas lotes em QUARENTENA podem ser inspecionados');
+  });
+
+  it('deve rejeitar aprovação de lote com validade já expirada', async () => {
+    mockBatches[0].expiryDate = new Date(Date.now() - 5 * 86400000);
+    const useCase = new ExecuteInspectionUseCase(mockInspectionRepo, mockBatchRepo);
+
+    await expect(
+      useCase.execute({
+        batchId: 'batch-quarantine-1',
+        inspectorId: 'user-inspector-1',
+        approved: true
+      })
+    ).rejects.toThrow('Não é possível aprovar um lote com validade já expirada');
   });
 });

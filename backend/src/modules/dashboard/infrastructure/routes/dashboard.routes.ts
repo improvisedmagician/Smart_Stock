@@ -10,10 +10,10 @@ const repository = new PostgresDashboardRepository(pgPool);
 const controller = new DashboardController(repository);
 
 router.use(authMiddleware);
-router.get('/metrics', requireRole('GERENTE'), (req, res) => controller.getMetrics(req, res));
-router.get('/expiring', requireRole('GERENTE'), (req, res) => controller.getExpiring(req, res));
-router.get('/trend', requireRole('GERENTE'), (req, res) => controller.getTrend(req, res));
-router.get('/losses', requireRole('GERENTE'), (req, res) => controller.getLosses(req, res));
-router.post('/run-expiration-job', requireRole('GERENTE'), (req, res) => controller.runExpirationJob(req, res));
+router.get('/metrics', requireRole('GERENTE'), (req, res, next) => controller.getMetrics(req, res, next));
+router.get('/expiring', requireRole('GERENTE'), (req, res, next) => controller.getExpiring(req, res, next));
+router.get('/trend', requireRole('GERENTE'), (req, res, next) => controller.getTrend(req, res, next));
+router.get('/losses', requireRole('GERENTE'), (req, res, next) => controller.getLosses(req, res, next));
+router.post('/run-expiration-job', requireRole('GERENTE'), (req, res, next) => controller.runExpirationJob(req, res, next));
 
 export default router;

@@ -1,5 +1,6 @@
 import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../../../../shared/middleware/auth.middleware';
+import { AppError } from '../../../../shared/errors/AppError';
 import { ListInspectionsUseCase, ExecuteInspectionUseCase } from '../../application/usecases/inspections/InspectionUseCases';
 
 export class InspectionController {
@@ -19,14 +20,17 @@ export class InspectionController {
 
   async create(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const inspectorId = req.user?.userId || 'sistema';
-      const inspectorName = req.user?.name || 'Inspetor';
+      if (!req.user?.userId) {
+        throw new AppError('Usuário não autenticado', 401);
+      }
+      const body = req.body || {};
       const result = await this.executeUseCase.execute({
-        batchId: req.body.batchId,
-        inspectorId,
-        inspectorName,
-        approved: req.body.approved,
-        notes: req.body.notes
+        batchId: body.batchId,
+        inspectorId: req.user.userId,
+        inspectorName: req.user.name || 'Inspetor',
+        ipAddress: req.ip,
+        approved: body.approved,
+        notes: body.notes
       });
       res.status(201).json(result);
     } catch (error) {

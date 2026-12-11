@@ -5,6 +5,7 @@ import { PostgresInspectionRepository } from '../adapters/PostgresInspectionRepo
 import { PostgresBatchRepository } from '../adapters/PostgresBatchRepository';
 import { pgPool } from '../../../../shared/database/postgres';
 import { authMiddleware, AuthRequest } from '../../../../shared/middleware/auth.middleware';
+import { requireRole } from '../../../../shared/middleware/rbac.middleware';
 
 const router = Router();
 const inspectionRepo = new PostgresInspectionRepository(pgPool);
@@ -17,6 +18,6 @@ const controller = new InspectionController(
 router.use(authMiddleware);
 
 router.get('/', (req: AuthRequest, res, next) => controller.list(req, res, next));
-router.post('/', (req: AuthRequest, res, next) => controller.create(req, res, next));
+router.post('/', requireRole('GERENTE'), (req: AuthRequest, res, next) => controller.create(req, res, next));
 
 export default router;

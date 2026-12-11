@@ -165,10 +165,14 @@ export function generateExcelTemplateBlob(): Blob {
  * Converte um arquivo enviado (.xlsx ou .csv) em texto CSV padronizado delimitado por ponto e vírgula (;).
  */
 export async function fileToCsvText(file: File): Promise<string> {
-  const isExcel = file.name.endsWith('.xlsx') || file.name.endsWith('.xls');
+  const lowerName = file.name.toLowerCase();
+  const isExcel = lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls');
   if (isExcel) {
     const buffer = await file.arrayBuffer();
     const wb = XLSX.read(buffer, { type: 'array' });
+    if (!wb.SheetNames || wb.SheetNames.length === 0) {
+      throw new Error('Planilha Excel vazia: nenhuma aba encontrada.');
+    }
     const firstSheet = wb.Sheets[wb.SheetNames[0]];
     return XLSX.utils.sheet_to_csv(firstSheet, { FS: ';' });
   }

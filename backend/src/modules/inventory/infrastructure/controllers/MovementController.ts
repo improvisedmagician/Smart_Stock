@@ -10,7 +10,7 @@ export class MovementController {
 
   async list(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const limit = parseInt(req.query.limit as string, 10) || 100;
+      const limit = Math.min(200, Math.max(1, parseInt(String(req.query.limit ?? '100'), 10) || 100));
       const movements = await this.listUseCase.execute(limit);
       res.json(movements);
     } catch (error) {
@@ -20,15 +20,16 @@ export class MovementController {
 
   async create(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const userId = req.user?.userId;
-      const userName = req.user?.name;
+      const body = req.body || {};
       const movement = await this.recordUseCase.execute({
-        batchId: req.body.batchId,
-        userId,
-        userName,
-        type: req.body.type,
-        quantity: Number(req.body.quantity),
-        notes: req.body.notes
+        batchId: body.batchId,
+        userId: req.user?.userId,
+        userName: req.user?.name,
+        userRole: req.user?.role,
+        ipAddress: req.ip,
+        type: body.type,
+        quantity: Number(body.quantity),
+        notes: body.notes
       });
       res.status(201).json(movement);
     } catch (error) {
