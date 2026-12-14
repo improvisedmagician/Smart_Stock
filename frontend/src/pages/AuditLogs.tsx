@@ -36,35 +36,74 @@ function getActionIcon(action: string) {
 export default function AuditLogs() {
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [liveMode, setLiveMode] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
 
-  const fetchLogs = () => {
-    setLoading(true);
+  const fetchLogs = (silent = false) => {
+    if (!silent) setLoading(true);
     auditApi.list()
-      .then(res => setLogs(toArray(res.data)))
-      .catch(() => toast.error('Erro ao carregar auditoria'))
-      .finally(() => setLoading(false));
+      .then(res => {
+        setLogs(toArray(res.data));
+        setLastUpdated(new Date());
+      })
+      .catch(() => {
+        if (!silent) toast.error('Erro ao carregar auditoria');
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   };
 
   useEffect(() => {
-    fetchLogs();
+    fetchLogs(false);
   }, []);
+
+  useEffect(() => {
+    if (!liveMode || selectedLog) return;
+    const timer = window.setInterval(() => {
+      fetchLogs(true);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [liveMode, selectedLog]);
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Logs de Auditoria</h1>
-          <p className="text-sm text-gray-500 mt-1">Trilha imutável e rastreamento de todas as ações críticas no sistema</p>
+          <p className="text-sm text-gray-500 mt-1">
+            Trilha imutável e rastreamento de todas as ações críticas no sistema
+            {lastUpdated && (
+              <span className="ml-2 text-xs text-gray-400">
+                • Atualizado às {lastUpdated.toLocaleTimeString('pt-BR')}
+              </span>
+            )}
+          </p>
         </div>
-        <button
-          onClick={fetchLogs}
-          disabled={loading}
-          className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
-        >
-          <RefreshCw size={15} className={loading ? 'animate-spin text-primary' : ''} />
-          Atualizar
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setLiveMode(v => !v)}
+            className={`flex items-center gap-2 px-3 py-2 text-sm border rounded-lg transition-colors shadow-sm ${
+              liveMode
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${liveMode ? 'bg-emerald-500 animate-pulse' : 'bg-gray-400'}`} />
+            {liveMode ? 'Tempo Real (3s)' : 'Tempo Real: Pausado'}
+          </button>
+          <button
+            type="button"
+            onClick={() => fetchLogs(false)}
+            disabled={loading}
+            className="flex items-center gap-2 px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
+          >
+            <RefreshCw size={15} className={loading ? 'animate-spin text-primary' : ''} />
+            Atualizar
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">

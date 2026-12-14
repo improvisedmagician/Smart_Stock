@@ -3,7 +3,7 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { AlertTriangle, CheckCircle2, Boxes, Package, Calculator } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { productsApi, batchesApi } from '../services/api';
+import { productsApi, batchesApi, clientsApi, carriersApi } from '../services/api';
 import { formatUnit } from '../utils/units';
 import { toArray, formatLocalDate, isDateExpired } from '../utils/dates';
 
@@ -11,8 +11,12 @@ export default function Outbound() {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
+  const [clients, setClients] = useState<any[]>([]);
+  const [carriers, setCarriers] = useState<any[]>([]);
   const [allocations, setAllocations] = useState<any[]>([]);
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState('');
+  const [selectedCarrierId, setSelectedCarrierId] = useState('');
   const [quantity, setQuantity] = useState('');
   const [availableStock, setAvailableStock] = useState<number | null>(null);
   const [loadingStock, setLoadingStock] = useState(false);
@@ -28,6 +32,12 @@ export default function Outbound() {
     productsApi.list()
       .then(res => setProducts(toArray(res.data)))
       .catch(() => toast.error('Erro ao carregar produtos'));
+    clientsApi.list()
+      .then(res => setClients(toArray(res.data)))
+      .catch(() => {});
+    carriersApi.list()
+      .then(res => setCarriers(toArray(res.data)))
+      .catch(() => {});
   }, []);
 
   const selectedProduct = products.find(p => p.id === selectedProductId || p.sku === selectedProductId);
@@ -123,12 +133,16 @@ export default function Outbound() {
     try {
       await batchesApi.expedition({
         productId: selectedProductId,
-        quantity: Number(quantity)
+        quantity: Number(quantity),
+        clientId: selectedClientId || null,
+        carrierId: selectedCarrierId || null
       });
       toast.success('Expedição confirmada e estoque atualizado com sucesso!');
       setStep(1);
       setQuantity('');
       setSelectedProductId('');
+      setSelectedClientId('');
+      setSelectedCarrierId('');
       setAllocations([]);
       setAvailableStock(null);
       setRawUnits('');
@@ -336,6 +350,43 @@ export default function Outbound() {
               <p className="text-xs text-gray-500 mt-1.5">
                 A baixa nos lotes físicos será computada na grandeza padrão do item ({unitInfo.full}).
               </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-semibold text-gray-800 mb-1.5">
+                  Cliente Destinatário <span className="text-xs font-normal text-gray-500">(Opcional)</span>
+                </label>
+                <select
+                  className="w-full p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary text-sm bg-white"
+                  value={selectedClientId}
+                  onChange={e => setSelectedClientId(e.target.value)}
+                >
+                  <option value="">Sem cliente vinculado</option>
+                  {clients.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.name ?? c.nome} ({c.document ?? c.documento})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-800 mb-1.5">
+                  Transportadora <span className="text-xs font-normal text-gray-500">(Opcional)</span>
+                </label>
+                <select
+                  className="w-full p-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-primary text-sm bg-white"
+                  value={selectedCarrierId}
+                  onChange={e => setSelectedCarrierId(e.target.value)}
+                >
+                  <option value="">Retirada local / Sem transportadora</option>
+                  {carriers.map(ca => (
+                    <option key={ca.id} value={ca.id}>
+                      {ca.name ?? ca.nome} ({ca.cnpj})
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="pt-2">

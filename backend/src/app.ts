@@ -21,6 +21,7 @@ import supplierRoutes from './modules/inventory/infrastructure/routes/supplier.r
 import purchaseOrderRoutes from './modules/inventory/infrastructure/routes/purchaseOrder.routes';
 import auditRoutes from './modules/iam/infrastructure/routes/audit.routes';
 import reportRoutes from './modules/inventory/infrastructure/routes/report.routes';
+import cronRoutes from './modules/cron/cron.routes';
 
 const app = express();
 
@@ -69,6 +70,7 @@ app.use('/api/suppliers', supplierRoutes);
 app.use('/api/purchase-orders', purchaseOrderRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/cron', cronRoutes);
 
 app.use(errorHandler);
 

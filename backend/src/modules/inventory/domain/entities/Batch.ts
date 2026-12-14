@@ -7,6 +7,7 @@ export interface Batch {
   initialQuantity: number;
   currentQuantity: number;
   status: 'DISPONIVEL' | 'ESGOTADO' | 'VENCIDO' | 'QUARENTENA' | 'REPROVADO';
+  locationId?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from 'uuid';
+import { v4 as uuidv4, validate as isUuid } from 'uuid';
 import { BatchRepositoryPort } from '../../../domain/ports/BatchRepository.port';
 import { MovementRepositoryPort } from '../../../domain/ports/MovementRepository.port';
 import { Batch } from '../../../domain/entities/Batch';
@@ -61,6 +61,16 @@ export class RegisterBatchUseCase {
         ? rawBatchNum.trim().slice(0, 100)
         : `LOT-${Date.now()}`;
 
+    const rawLocationId = data.locationId ?? data.id_localizacao;
+    let locationId: string | null = null;
+    if (rawLocationId !== undefined && rawLocationId !== null && String(rawLocationId).trim() !== '') {
+      const trimmedLoc = String(rawLocationId).trim();
+      if (!isUuid(trimmedLoc)) {
+        throw new AppError('Identificador de localização inválido', 400);
+      }
+      locationId = trimmedLoc;
+    }
+
     const status = expiryDate ? this.determineInitialStatus(expiryDate, todayCal) : 'DISPONIVEL';
 
     // Sempre gerar UUID no servidor para impedir sobrescrita indevida de lote existente
@@ -73,6 +83,7 @@ export class RegisterBatchUseCase {
       initialQuantity,
       currentQuantity: initialQuantity,
       status,
+      locationId,
       createdAt: new Date(),
       updatedAt: new Date()
     };

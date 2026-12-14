@@ -9,6 +9,12 @@
       "includeFiles": "backend/dist/**"
     }
   },
+  "crons": [
+    {
+      "path": "/api/cron/expire-batches",
+      "schedule": "5 3 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

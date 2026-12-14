@@ -47,13 +47,14 @@ export class BatchController {
 
   async expedition(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      const { productId, quantity } = req.body || {};
+      const { productId, quantity, clientId, carrierId, notes } = req.body || {};
       const result = await this.expUseCase.execute(
         productId,
         Number(quantity),
         req.user!.userId,
         req.user!.name,
-        req.ip
+        req.ip,
+        { clientId, carrierId, notes }
       );
       res.json(result);
     } catch (e) {

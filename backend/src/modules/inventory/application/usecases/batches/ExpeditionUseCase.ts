@@ -27,10 +27,36 @@ export class ExpeditionUseCase {
     return { allocations, totalPicked: quantity };
   }
 
-  async execute(productId: string, quantity: number, userId: string, userName: string, ipAddress?: string) {
+  async execute(
+    productId: string,
+    quantity: number,
+    userId: string,
+    userName: string,
+    ipAddress?: string,
+    options?: { clientId?: string | null; carrierId?: string | null; notes?: string | null }
+  ) {
     if (!productId || typeof productId !== 'string') {
       throw new AppError('Produto (SKU) é obrigatório', 400);
     }
+    const clientId =
+      options?.clientId && String(options.clientId).trim()
+        ? String(options.clientId).trim()
+        : null;
+    if (clientId && !isUuid(clientId)) {
+      throw new AppError('Identificador de cliente inválido', 400);
+    }
+    const carrierId =
+      options?.carrierId && String(options.carrierId).trim()
+        ? String(options.carrierId).trim()
+        : null;
+    if (carrierId && !isUuid(carrierId)) {
+      throw new AppError('Identificador de transportadora inválido', 400);
+    }
+    const obsText =
+      options?.notes && String(options.notes).trim()
+        ? String(options.notes).trim().slice(0, 255)
+        : null;
+
     const product = await this.productRepo.findById(productId);
     if (!product) throw new AppError('Produto não encontrado', 404);
 
@@ -63,10 +89,10 @@ export class ExpeditionUseCase {
       // Registrar Expedicao, Item_Expedicao e Kardex SAIDA na mesma transacao
       if (isUuid(userId)) {
         const expRes = await client.query(
-          `INSERT INTO Expedicao (id_usuario, observacao)
-           VALUES ($1, $2)
+          `INSERT INTO Expedicao (id_cliente, id_transportadora, id_usuario, observacao)
+           VALUES ($1, $2, $3, $4)
            RETURNING id_expedicao`,
-          [userId, `Expedição FEFO SKU ${product.sku}`]
+          [clientId, carrierId, userId, obsText || `Expedição FEFO SKU ${product.sku}`]
         );
         const expId = expRes.rows[0]?.id_expedicao;
 

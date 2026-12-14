@@ -3,7 +3,7 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { Boxes, Package } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { productsApi, batchesApi } from '../services/api';
+import { productsApi, batchesApi, locationsApi } from '../services/api';
 import { formatUnit } from '../utils/units';
 import { toArray, parseLocalDate } from '../utils/dates';
 
@@ -12,7 +12,9 @@ const NON_PERISHABLE_CATEGORY_RE = /(eletr|tecnolog|inform|hardware|equipament|f
 export default function Inbound() {
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
+  const [locations, setLocations] = useState<any[]>([]);
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [locationId, setLocationId] = useState('');
   const [noExpiry, setNoExpiry] = useState(false);
   const [expirationDate, setExpirationDate] = useState('');
 
@@ -20,6 +22,9 @@ export default function Inbound() {
     productsApi.list()
       .then(res => setProducts(toArray(res.data)))
       .catch(() => toast.error('Erro ao carregar produtos'));
+    locationsApi.list()
+      .then(res => setLocations(toArray(res.data)))
+      .catch(() => {});
   }, []);
 
   const selectedProduct = products.find(p => p.id === selectedProductId || p.sku === selectedProductId);
@@ -81,7 +86,8 @@ export default function Inbound() {
         batchNumber: String(data.batchNumber).trim(),
         initialQuantity: qty,
         manufactureDate: data.manufacturingDate,
-        expiryDate: finalExpiry
+        expiryDate: finalExpiry,
+        locationId: locationId || null
       });
       if (res.data?.status === 'QUARENTENA') {
         toast(`Entrada registrada (${qty} ${unitInfo.acronym}). Lote colocado em QUARENTENA (vencimento próximo) e aguarda liberação na Inspeção de Qualidade.`, { duration: 6000 });
@@ -90,6 +96,7 @@ export default function Inbound() {
       }
       (e.target as HTMLFormElement).reset();
       setSelectedProductId('');
+      setLocationId('');
       setNoExpiry(false);
       setExpirationDate('');
     } catch (error: any) {
@@ -207,6 +214,26 @@ export default function Inbound() {
                 disabled={noExpiry}
                 className={`w-full p-2.5 border border-gray-300 rounded-xl focus:ring-primary text-sm ${noExpiry ? 'bg-gray-100 text-gray-400 cursor-not-allowed' : ''}`}
               />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-sm font-semibold text-gray-800 mb-1">
+                Localização no Armazém <span className="text-xs font-normal text-slate-500">(Opcional)</span>
+              </label>
+              <select
+                name="locationId"
+                value={locationId}
+                onChange={e => setLocationId(e.target.value)}
+                className="w-full p-2.5 border border-gray-300 rounded-xl focus:ring-primary focus:border-primary text-sm bg-white"
+              >
+                <option value="">Sem endereço físico definido</option>
+                {locations.map(loc => (
+                  <option key={loc.id} value={loc.id}>
+                    Corredor {loc.aisle ?? loc.corredor} • Prateleira {loc.shelf ?? loc.prateleira}
+                    {(loc.description ?? loc.descricao) ? ` — ${loc.description ?? loc.descricao}` : ''}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 

@@ -33,8 +33,8 @@ export class PostgresBatchRepository implements BatchRepositoryPort {
   async create(batch: Batch): Promise<Batch> {
     try {
       const res = await this.pool.query(
-        `INSERT INTO Lote (id_lote, sku, numero_lote, data_fabricacao, data_validade, quantidade_inicial, quantidade_disponivel, status_fefo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO Lote (id_lote, sku, numero_lote, data_fabricacao, data_validade, quantidade_inicial, quantidade_disponivel, status_fefo, id_localizacao)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING *`,
         [
           batch.id,
@@ -44,13 +44,14 @@ export class PostgresBatchRepository implements BatchRepositoryPort {
           batch.expiryDate,
           batch.initialQuantity,
           batch.currentQuantity,
-          batch.status
+          batch.status,
+          batch.locationId || null
         ]
       );
       return this.map(res.rows[0]);
     } catch (error: any) {
       if (error && error.code === '23503') {
-        throw new AppError('Produto (SKU) não encontrado para registro do lote', 404);
+        throw new AppError('Produto (SKU) ou localização não encontrado para registro do lote', 404);
       }
       if (error && error.code === '23505') {
         throw new AppError('Já existe um lote com este identificador', 409);
@@ -62,11 +63,12 @@ export class PostgresBatchRepository implements BatchRepositoryPort {
   async save(batch: Batch): Promise<Batch> {
     try {
       const res = await this.pool.query(
-        `INSERT INTO Lote (id_lote, sku, numero_lote, data_fabricacao, data_validade, quantidade_inicial, quantidade_disponivel, status_fefo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        `INSERT INTO Lote (id_lote, sku, numero_lote, data_fabricacao, data_validade, quantidade_inicial, quantidade_disponivel, status_fefo, id_localizacao)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (id_lote) DO UPDATE
          SET quantidade_disponivel = EXCLUDED.quantidade_disponivel,
-             status_fefo = EXCLUDED.status_fefo
+             status_fefo = EXCLUDED.status_fefo,
+             id_localizacao = COALESCE(EXCLUDED.id_localizacao, Lote.id_localizacao)
          RETURNING *`,
         [
           batch.id,
@@ -76,13 +78,14 @@ export class PostgresBatchRepository implements BatchRepositoryPort {
           batch.expiryDate,
           batch.initialQuantity,
           batch.currentQuantity,
-          batch.status
+          batch.status,
+          batch.locationId || null
         ]
       );
       return this.map(res.rows[0]);
     } catch (error: any) {
       if (error && error.code === '23503') {
-        throw new AppError('Produto (SKU) não encontrado para registro do lote', 404);
+        throw new AppError('Produto (SKU) ou localização não encontrado para registro do lote', 404);
       }
       throw error;
     }
@@ -125,6 +128,7 @@ export class PostgresBatchRepository implements BatchRepositoryPort {
       initialQuantity: row.quantidade_inicial,
       currentQuantity: row.quantidade_disponivel,
       status: row.status_fefo,
+      locationId: row.id_localizacao ?? null,
       createdAt: new Date(),
       updatedAt: new Date()
     };
