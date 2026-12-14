@@ -183,7 +183,11 @@ export class AuthController {
         return res.status(501).json({ error: 'OAuth2/OpenID não configurado' });
       }
       const state = typeof req.query.state === 'string' && req.query.state ? req.query.state : 'google';
-      const result = this.oauthLoginUseCase.getGoogleAuthUrl(state);
+      const redirectUri =
+        typeof req.query.redirectUri === 'string' && req.query.redirectUri
+          ? req.query.redirectUri
+          : undefined;
+      const result = this.oauthLoginUseCase.getGoogleAuthUrl(state, redirectUri);
       res.json(result);
     } catch (error) {
       next(error);

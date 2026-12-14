@@ -54,7 +54,8 @@ export default function OAuthCallback() {
             : 'Validando credenciais com o Provedor de Identidade...'
         );
         const provider = isGoogle ? 'google' : 'openid-connect';
-        const res = await authApi.oauthCallback({ code, provider });
+        const redirectUri = `${window.location.origin}/oauth/callback`;
+        const res = await authApi.oauthCallback({ code, provider, redirectUri });
 
         // Caso a conta esteja pendente de aprovação prévia pelo Administrador
         if (res.data.pendingApproval) {

@@ -24,7 +24,8 @@ export default function Login() {
     try {
       const oauthState = `google:${crypto.randomUUID()}`;
       sessionStorage.setItem('oauth_state', oauthState);
-      const res = await authApi.getGoogleAuthUrl(oauthState);
+      const redirectUri = `${window.location.origin}/oauth/callback`;
+      const res = await authApi.getGoogleAuthUrl(oauthState, redirectUri);
       if (res.data.configured && res.data.url) {
         window.location.href = res.data.url;
       } else {

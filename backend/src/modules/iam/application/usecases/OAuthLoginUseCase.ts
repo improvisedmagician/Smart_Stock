@@ -206,7 +206,42 @@ export class OAuthLoginUseCase {
     };
   }
 
-  getGoogleAuthUrl(state = 'google'): { configured: boolean; url?: string; message?: string } {
+  private resolveGoogleRedirectUri(candidate?: string): string {
+    const fallback = env.GOOGLE_REDIRECT_URI || `${env.FRONTEND_URL.replace(/\/$/, '')}/oauth/callback`;
+    if (!candidate || typeof candidate !== 'string') {
+      return fallback;
+    }
+    try {
+      const parsed = new URL(candidate.trim());
+      if (parsed.pathname !== '/oauth/callback') {
+        return fallback;
+      }
+      const allowedOrigins = new Set(
+        [
+          ...env.CORS_ORIGINS,
+          env.FRONTEND_URL,
+          env.GOOGLE_REDIRECT_URI ? new URL(env.GOOGLE_REDIRECT_URI).origin : ''
+        ]
+          .filter(Boolean)
+          .map((u) => {
+            try {
+              return new URL(u).origin;
+            } catch {
+              return u.replace(/\/$/, '');
+            }
+          })
+      );
+      const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(parsed.origin);
+      if (allowedOrigins.has(parsed.origin) || (env.NODE_ENV !== 'production' && isLocal)) {
+        return `${parsed.origin}/oauth/callback`;
+      }
+    } catch {
+      // ignore invalid candidate
+    }
+    return fallback;
+  }
+
+  getGoogleAuthUrl(state = 'google', requestedRedirectUri?: string): { configured: boolean; url?: string; message?: string } {
     if (!env.GOOGLE_CLIENT_ID) {
       return {
         configured: false,
@@ -214,7 +249,7 @@ export class OAuthLoginUseCase {
       };
     }
 
-    const redirectUri = env.GOOGLE_REDIRECT_URI || `${env.FRONTEND_URL}/oauth/callback`;
+    const redirectUri = this.resolveGoogleRedirectUri(requestedRedirectUri);
     const params = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID,
       redirect_uri: redirectUri,
@@ -231,12 +266,12 @@ export class OAuthLoginUseCase {
     };
   }
 
-  async exchangeGoogleCode(code: string): Promise<OAuthAuthResponse> {
+  async exchangeGoogleCode(code: string, requestedRedirectUri?: string): Promise<OAuthAuthResponse> {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
       throw new AppError('Google OAuth 2.0 não está configurado no servidor (.env incompleto)', 500);
     }
 
-    const redirectUri = env.GOOGLE_REDIRECT_URI || `${env.FRONTEND_URL}/oauth/callback`;
+    const redirectUri = this.resolveGoogleRedirectUri(requestedRedirectUri);
 
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -361,7 +396,7 @@ export class OAuthLoginUseCase {
     const provider = (dto.provider || 'openid-connect').toLowerCase();
 
     if (provider === 'google') {
-      return this.exchangeGoogleCode(dto.code);
+      return this.exchangeGoogleCode(dto.code, dto.redirectUri);
     }
 
     if (provider === 'openid-connect' || provider === 'oidc') {
