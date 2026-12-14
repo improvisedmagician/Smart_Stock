@@ -14,13 +14,27 @@ export class LoginUseCase {
 
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.userRepository.findByEmail(normalizedEmail);
-    if (!user || !user.active) {
+    if (!user) {
       throw new AppError('Credenciais inválidas', 401);
+    }
+
+    if (user.passwordHash === 'OAUTH_GOOGLE') {
+      if (!user.active && user.role === 'PENDENTE') {
+        throw new AppError('Sua conta está pendente de aprovação por um Gerente.', 403);
+      }
+      throw new AppError('Esta conta utiliza autenticação Google. Clique em "Entrar com Google".', 401);
     }
 
     const isValid = await bcrypt.compare(password, user.passwordHash);
     if (!isValid) {
       throw new AppError('Credenciais inválidas', 401);
+    }
+
+    if (!user.active) {
+      if (user.role === 'PENDENTE') {
+        throw new AppError('Sua conta está pendente de aprovação por um Gerente.', 403);
+      }
+      throw new AppError('Conta desativada pelo administrador.', 403);
     }
 
     // Access Token (curta duracao para seguranca ativa)
