@@ -1,6 +1,8 @@
-﻿import app from './app';
+﻿import mongoose from 'mongoose';
+import app from './app';
 import { env } from './shared/config/env';
 import { connectPostgres, pgPool } from './shared/database/postgres';
+import { connectMongoDB } from './shared/database/mongodb';
 import { rabbitMQManager } from './shared/messaging/rabbitmq';
 import { startBatchExpirationJob } from './modules/cron/BatchExpirationJob';
 import { startSupabaseKeepAliveJob } from './modules/cron/SupabaseKeepAliveJob';
@@ -9,6 +11,7 @@ import { startStockMonitorWorker } from './modules/messaging/infrastructure/work
 const bootstrap = async () => {
   try {
     await connectPostgres();
+    await connectMongoDB();
 
     const expirationTask = startBatchExpirationJob();
     const keepAliveTask = startSupabaseKeepAliveJob();
@@ -47,6 +50,14 @@ const bootstrap = async () => {
         await pgPool.end();
       } catch (err) {
         console.warn('Erro ao fechar pool do PostgreSQL:', err);
+      }
+
+      try {
+        if (mongoose.connection.readyState !== 0) {
+          await mongoose.connection.close();
+        }
+      } catch (err) {
+        console.warn('Erro ao fechar conexão do MongoDB:', err);
       }
 
       process.exit(0);

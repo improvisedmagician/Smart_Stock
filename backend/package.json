@@ -22,7 +22,10 @@
     "jsonwebtoken": "^9.0.2",
     "node-cron": "^4.6.0",
     "pg": "^8.11.3",
-    "uuid": "^9.0.1"
+    "uuid": "^9.0.1",
+    "express": "...",
+    "pg": "...",
+    "mongoose": "^8.9.0"
   },
   "devDependencies": {
     "@types/amqplib": "^0.10.1",
