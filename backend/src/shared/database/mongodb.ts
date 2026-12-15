@@ -1,10 +1,10 @@
 import mongoose from 'mongoose';
 
 export async function connectMongoDB(): Promise<void> {
-  const uri = process.env.MONGO_URI;
+  const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
 
   if (!uri) {
-    console.warn('⚠️ MONGO_URI não definida. Conexão com MongoDB ignorada.');
+    console.warn('⚠️ MONGODB_URI não definida. Conexão com MongoDB ignorada.');
     return;
   }
 
