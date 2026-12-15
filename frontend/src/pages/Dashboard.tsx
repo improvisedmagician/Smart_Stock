@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Package, Truck, ShoppingCart, AlertTriangle, Clock, PlayCircle, Download, CheckCircle2, TrendingDown, RefreshCw } from 'lucide-react';
+import { Package, Truck, ShoppingCart, AlertTriangle, Clock, PlayCircle, Download, CheckCircle2, TrendingDown, RefreshCw, FileSpreadsheet } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
 import { dashboardApi } from '../services/api';
 import { exportToCsv } from '../utils/exportCsv';
+import { exportDashboardReport } from '../utils/exportDashboardReport';
 import { toArray, formatLocalDate } from '../utils/dates';
 import { Skeleton } from '../components/ui/Skeleton';
 import toast from 'react-hot-toast';
@@ -190,12 +191,12 @@ export default function Dashboard() {
             </select>
           </div>
           {expiring.length === 0 ? (
-            <div className="h-52 flex items-center justify-center text-gray-400 text-sm gap-2">
+            <div className="h-72 flex items-center justify-center text-gray-400 text-sm gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-500" />
               <span>Nenhum lote a vencer nesse período.</span>
             </div>
           ) : (
-            <div className="h-52">
+            <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={expiring} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -212,7 +213,7 @@ export default function Dashboard() {
         {/* Trend */}
         <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
           <h3 className="text-base font-semibold mb-4 text-gray-800">Tendência de Expedição (7 dias)</h3>
-          <div className="h-52">
+          <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={trend} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -288,6 +289,37 @@ export default function Dashboard() {
             </table>
           </div>
         )}
+      </div>
+
+      {/* Relatório Gerencial Completo */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="p-2.5 rounded-lg bg-blue-50 text-blue-600 flex-shrink-0">
+            <FileSpreadsheet size={20} />
+          </div>
+          <div>
+            <h3 className="text-base font-semibold text-gray-900">Relatório Gerencial do Dashboard</h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Exporta uma planilha completa (.xlsx) com resumo de KPIs, lotes a vencer ({days}d), tendência de expedição e perdas por vencimento.
+            </p>
+          </div>
+        </div>
+        <button
+          onClick={() => {
+            exportDashboardReport({
+              metrics,
+              expiring,
+              trend,
+              losses,
+              expiringWindowDays: days,
+            });
+            toast.success('Relatório gerencial baixado com sucesso!');
+          }}
+          className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex-shrink-0"
+        >
+          <Download size={16} />
+          Baixar Relatório (.xlsx)
+        </button>
       </div>
     </div>
   );
